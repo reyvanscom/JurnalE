@@ -1075,7 +1075,7 @@ export function PengaturanPage() {
             <strong>Opsi 1 — Instal Instan (PWA):</strong> Gunakan tombol pasang aplikasi di atas atau menu browser <em>Tambahkan ke Layar Utama</em> untuk memakai JurnalE secara offline tanpa Play Store.
           </p>
           <p>
-            <strong>Opsi 2 — Paket APK Android (Capacitor):</strong> Di repositori GitHub, jalankan tab <strong>Actions → Build Android APK (JurnalE) → Run workflow</strong> untuk mengunduh file <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700/70">app-debug.apk</code> beserta dukungan alarm notifikasi asli Android.
+            <strong>Opsi 2 — Paket APK Android (Capacitor):</strong> Di repositori GitHub, jalankan tab <strong>Actions → Build Android APK (JurnalE) → Run workflow</strong> untuk mengunduh file <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700/70">JurnalE.apk</code> beserta dukungan alarm notifikasi asli Android.
           </p>
         </div>
       </section>

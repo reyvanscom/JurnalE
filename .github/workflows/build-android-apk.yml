@@ -68,10 +68,24 @@ jobs:
         run: bun run build
 
       - name: Install Capacitor Android bridge (v7)
-        run: bun add @capacitor/core@^7.4.0 @capacitor/cli@^7.4.0 @capacitor/android@^7.4.0 @capacitor/local-notifications@^7.0.0
+        run: bun add @capacitor/core@^7.4.0 @capacitor/cli@^7.4.0 @capacitor/android@^7.4.0 @capacitor/local-notifications@^7.0.0 @capacitor/assets@^4.0.0
 
       - name: Initialize Android project
         run: rm -rf android && bunx cap add android
+
+      - name: Generate Android launcher icon & splash screen from JurnalE logo
+        run: |
+          mkdir -p assets
+          bun -e '
+            import sharp from "sharp";
+            const bgSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0284c7"/><stop offset="100%" stop-color="#0369a1"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/></svg>`;
+            const fgSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none"><g transform="translate(19.2 19.2) scale(0.7)"><rect x="24" y="34" width="36" height="54" rx="5" fill="#ffffff"/><rect x="68" y="34" width="36" height="54" rx="5" fill="#ffffff"/><rect x="62" y="38" width="4" height="46" rx="2" fill="#bae6fd"/><rect x="31" y="48" width="22" height="4" rx="2" fill="#0284c7"/><rect x="31" y="60" width="18" height="4" rx="2" fill="#7dd3fc"/><rect x="31" y="72" width="14" height="4" rx="2" fill="#bae6fd"/><rect x="75" y="48" width="22" height="4" rx="2" fill="#0284c7"/><rect x="75" y="60" width="18" height="4" rx="2" fill="#7dd3fc"/><rect x="75" y="72" width="14" height="4" rx="2" fill="#bae6fd"/><rect x="20" y="92" width="88" height="6" rx="3" fill="#e0f2fe"/></g></svg>`;
+            await sharp(Buffer.from(bgSvg)).resize(1024, 1024).png().toFile("assets/icon-background.png");
+            await sharp(Buffer.from(fgSvg)).resize(1024, 1024).png().toFile("assets/icon-foreground.png");
+            await sharp("public/icon.svg").resize(1024, 1024).png().toFile("assets/icon-only.png");
+            await sharp(Buffer.from(bgSvg)).resize(2732, 2732).composite([{ input: await sharp(Buffer.from(fgSvg)).resize(900, 900).png().toBuffer(), gravity: "center" }]).png().toFile("assets/splash.png");
+          '
+          bunx capacitor-assets generate --android
 
       - name: Inject notification permissions into AndroidManifest
         run: |
@@ -100,10 +114,11 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/JurnalE.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JurnalE-Android-Debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: JurnalE-Android-APK
+          path: android/app/build/outputs/apk/debug/JurnalE.apk
           if-no-files-found: error
