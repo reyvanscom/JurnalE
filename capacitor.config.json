@@ -1,0 +1,13 @@
+{
+  "appId": "id.jurnale.app",
+  "appName": "JurnalE",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#0284c7"
+    }
+  }
+}

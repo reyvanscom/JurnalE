@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CheckSquare,
   ClipboardPaste,
   Download,
   Edit3,
@@ -9,16 +10,17 @@ import {
   Search,
   Trash2,
   Upload,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Gender, Kelas, Siswa, StudentStatus } from '../../types';
 import { nowISO } from '../../utils/date';
 import { cleanText, generateId, neutralizeFormula } from '../../utils/security';
+import { KelolaKelasModal } from '../siswa/KelolaKelasModal';
 import { EmptyState, inputCls, labelCls, Modal, SectionHeader } from '../ui/FeedbackOverlays';
 
-const TINGKAT_OPTIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-const ROMBEL_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const UNASSIGNED_FILTER = '__UNASSIGNED__';
 
 interface ImportPreviewRow {
   rowNum: number;
@@ -138,6 +140,7 @@ export function SiswaPage({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [kelasModalOpen, setKelasModalOpen] = useState(false);
+  const [kelasModalTab, setKelasModalTab] = useState<'kelas' | 'kelompok'>('kelas');
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -150,12 +153,10 @@ export function SiswaPage({
   );
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  // State kelola kelas
-  const [tingkatDraft, setTingkatDraft] = useState('7');
-  const [rombelDraft, setRombelDraft] = useState('A');
-  const [manualKelasDraft, setManualKelasDraft] = useState('');
-  const [editingKelasId, setEditingKelasId] = useState<string | null>(null);
-  const [editingKelasName, setEditingKelasName] = useState('');
+  // State ceklis serempak langsung di daftar siswa
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkTargetKelasId, setBulkTargetKelasId] = useState<string>(db.Kelas[0]?.id || '');
+  const [bulkNewKelasName, setBulkNewKelasName] = useState('');
 
   const [form, setForm] = useState({
     kelas_id: initialKelasId || db.Kelas[0]?.id || '',
@@ -175,18 +176,33 @@ export function SiswaPage({
     [db.Kelas]
   );
 
+  const validKelasIds = useMemo(() => new Set(db.Kelas.map((k) => k.id)), [db.Kelas]);
+
   const countByKelas = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of db.Siswa) {
-      map.set(s.kelas_id, (map.get(s.kelas_id) || 0) + 1);
+      if (s.kelas_id && validKelasIds.has(s.kelas_id)) {
+        map.set(s.kelas_id, (map.get(s.kelas_id) || 0) + 1);
+      }
     }
     return map;
-  }, [db.Siswa]);
+  }, [db.Siswa, validKelasIds]);
+
+  const unassignedCount = useMemo(
+    () => db.Siswa.filter((s) => !s.kelas_id || !validKelasIds.has(s.kelas_id)).length,
+    [db.Siswa, validKelasIds]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...db.Siswa]
-      .filter((s) => !selectedKelas || s.kelas_id === selectedKelas)
+      .filter((s) => {
+        if (!selectedKelas) return true;
+        if (selectedKelas === UNASSIGNED_FILTER) {
+          return !s.kelas_id || !validKelasIds.has(s.kelas_id);
+        }
+        return s.kelas_id === selectedKelas;
+      })
       .filter((s) => filterGender === 'ALL' || s.jenis_kelamin === filterGender)
       .filter((s) => filterStatus === 'ALL' || s.status === filterStatus)
       .filter((s) => {
@@ -200,105 +216,120 @@ export function SiswaPage({
         );
       })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-  }, [db.Siswa, selectedKelas, filterGender, filterStatus, search]);
+  }, [db.Siswa, selectedKelas, validKelasIds, filterGender, filterStatus, search]);
 
-  // === Kelola Kelas ===
-  const addQuickKelas = () => {
-    const nama = `${tingkatDraft} ${rombelDraft}`;
-    if (db.Kelas.some((k) => k.nama_kelas.trim().toLowerCase() === nama.toLowerCase())) {
-      toast(`Kelas ${nama} sudah ada.`, 'info');
-      return;
-    }
-    const ts = nowISO();
-    const k: Kelas = {
-      id: generateId(),
-      nama_kelas: nama,
-      tingkat: tingkatDraft,
-      rombel: rombelDraft,
-      tahun_ajaran: settings.tahun_ajaran_aktif,
-      keterangan: '',
-      created_at: ts,
-      updated_at: ts,
-    };
-    saveRecord('Kelas', k, true);
-    toast(`Kelas ${nama} berhasil ditambahkan.`);
-  };
-
-  const addManualKelas = (e: React.FormEvent) => {
-    e.preventDefault();
-    const nama = cleanText(manualKelasDraft, 60);
-    if (!nama) {
-      toast('Isi nama kelas terlebih dahulu.', 'error');
-      return;
-    }
-    if (db.Kelas.some((k) => k.nama_kelas.trim().toLowerCase() === nama.toLowerCase())) {
-      toast(`Kelas ${nama} sudah ada.`, 'info');
-      return;
-    }
-    const ts = nowISO();
-    const parts = nama.split(/\s+/);
-    const k: Kelas = {
-      id: generateId(),
-      nama_kelas: nama,
-      tingkat: parts[0] || '',
-      rombel: parts.slice(1).join(' ') || '',
-      tahun_ajaran: settings.tahun_ajaran_aktif,
-      keterangan: '',
-      created_at: ts,
-      updated_at: ts,
-    };
-    saveRecord('Kelas', k, true);
-    setManualKelasDraft('');
-    toast(`Kelas ${nama} berhasil ditambahkan.`);
-  };
-
-  const saveEditKelas = (k: Kelas) => {
-    const nama = cleanText(editingKelasName, 60);
-    if (!nama) {
-      toast('Nama kelas tidak boleh kosong.', 'error');
-      return;
-    }
-    const duplicate = db.Kelas.some(
-      (item) => item.id !== k.id && item.nama_kelas.trim().toLowerCase() === nama.toLowerCase()
-    );
-    if (duplicate) {
-      toast(`Nama kelas "${nama}" sudah digunakan.`, 'error');
-      return;
-    }
-    saveRecord('Kelas', { ...k, nama_kelas: nama, updated_at: nowISO() }, true);
-    setEditingKelasId(null);
-    setEditingKelasName('');
-    toast('Nama kelas diperbarui.');
-  };
-
-  const handleDeleteKelas = (k: Kelas) => {
-    const jumlahSiswa = countByKelas.get(k.id) || 0;
-    askConfirm({
-      title: `Hapus kelas ${k.nama_kelas}?`,
-      message:
-        jumlahSiswa > 0
-          ? `Terdapat ${jumlahSiswa} siswa di kelas ini. Kelas akan dihapus dari daftar (data siswa tetap tersimpan dan bisa dipindahkan ke kelas lain).`
-          : `Kelas "${k.nama_kelas}" akan dihapus dari daftar kelas.`,
-      confirmLabel: 'Hapus Kelas',
-      destructive: true,
-      onConfirm: () => {
-        deleteRecord('Kelas', k.id, true);
-        if (selectedKelas === k.id) setSelectedKelas('');
-        toast(`Kelas ${k.nama_kelas} dihapus.`);
-      },
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
+  };
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const s of filtered) next.delete(s.id);
+      } else {
+        for (const s of filtered) next.add(s.id);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkAssignFromList = () => {
+    if (selectedIds.size === 0) return;
+    let targetId = bulkTargetKelasId;
+    let targetName = db.Kelas.find((k) => k.id === targetId)?.nama_kelas || '';
+
+    if (targetId === '__NEW__') {
+      const cleanName = cleanText(bulkNewKelasName, 60);
+      if (!cleanName) {
+        toast('Isi nama kelas baru terlebih dahulu.', 'error');
+        return;
+      }
+      const existing = db.Kelas.find(
+        (k) => k.nama_kelas.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetName = existing.nama_kelas;
+      } else {
+        const tsNow = nowISO();
+        const parts = cleanName.split(/\s+/);
+        const created: Kelas = {
+          id: generateId(),
+          nama_kelas: cleanName,
+          tingkat: parts[0] || '',
+          rombel: parts.slice(1).join(' ') || '',
+          tahun_ajaran: settings.tahun_ajaran_aktif,
+          keterangan: '',
+          created_at: tsNow,
+          updated_at: tsNow,
+        };
+        saveRecord('Kelas', created, true);
+        targetId = created.id;
+        targetName = created.nama_kelas;
+        setBulkTargetKelasId(created.id);
+        setBulkNewKelasName('');
+      }
+    }
+
+    if (!targetId) {
+      toast('Pilih kelas tujuan terlebih dahulu.', 'error');
+      return;
+    }
+
+    const ts = nowISO();
+    const updated = db.Siswa.filter((s) => selectedIds.has(s.id)).map((s) => ({
+      ...s,
+      kelas_id: targetId,
+      updated_at: ts,
+    }));
+    if (updated.length === 0) return;
+    saveMany('Siswa', updated, true);
+    setSelectedIds(new Set());
+    toast(`${updated.length} siswa dimasukkan ke kelas ${targetName}.`);
+  };
+
+  const handleBulkUnassignFromList = () => {
+    if (selectedIds.size === 0) return;
+    const ts = nowISO();
+    const updated = db.Siswa.filter((s) => selectedIds.has(s.id) && Boolean(s.kelas_id)).map(
+      (s) => ({
+        ...s,
+        kelas_id: '',
+        updated_at: ts,
+      })
+    );
+    if (updated.length === 0) {
+      setSelectedIds(new Set());
+      return;
+    }
+    saveMany('Siswa', updated, true);
+    setSelectedIds(new Set());
+    toast(`${updated.length} siswa dipindahkan ke daftar Belum Punya Kelas.`);
+  };
+
+  const openKelasModal = (tab: 'kelas' | 'kelompok') => {
+    setKelasModalTab(tab);
+    setKelasModalOpen(true);
   };
 
   // === Tambah / Edit Siswa ===
   const openAdd = () => {
-    if (db.Kelas.length === 0) {
-      toast('Tambahkan kelas terlebih dahulu sebelum menambah siswa.', 'info');
-      setKelasModalOpen(true);
-      return;
-    }
     setEditing(null);
+    const defaultKelas =
+      selectedKelas && selectedKelas !== UNASSIGNED_FILTER
+        ? selectedKelas
+        : db.Kelas[0]?.id || '';
     setForm({
-      kelas_id: selectedKelas || db.Kelas[0]?.id || '',
+      kelas_id: defaultKelas,
       nis: '',
       nisn: '',
       nama: '',
@@ -331,10 +362,6 @@ export function SiswaPage({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.kelas_id) {
-      toast('Pilih kelas siswa.', 'error');
-      return;
-    }
     if (!cleanText(form.nama)) {
       toast('Nama siswa wajib diisi.', 'error');
       return;
@@ -556,11 +583,8 @@ export function SiswaPage({
   };
 
   const handlePasteSubmit = () => {
-    const targetKelas = selectedKelas || db.Kelas[0]?.id;
-    if (!targetKelas) {
-      toast('Buat atau pilih kelas tujuan terlebih dahulu.', 'error');
-      return;
-    }
+    const targetKelas =
+      selectedKelas === UNASSIGNED_FILTER ? '' : selectedKelas || '';
     const lines = pasteText
       .split(/\r?\n/)
       .map((l) => cleanText(l.replace(/^\d+[.)\s-]+/, ''), 120))
@@ -599,17 +623,27 @@ export function SiswaPage({
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Data Siswa & Kelas"
-        subtitle="Kelola kelas ajar, daftar siswa, template upload massal multi-kelas, dan tempel cepat."
+        title="Data Siswa & Kelas Ajar"
+        subtitle="Kelola kelas ajar, tambah kelas manual, kelompokkan siswa tanpa kelas secara manual/serempak, dan impor Excel."
         action={
           <>
             <button
               type="button"
-              onClick={() => setKelasModalOpen(true)}
+              onClick={() => openKelasModal('kelas')}
               className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-[#eef0ff] dark:bg-indigo-950/50 text-xs sm:text-sm font-semibold text-[#4f5fe8] dark:text-indigo-300 min-h-[44px] cursor-pointer whitespace-nowrap"
             >
               <FolderPlus className="w-4 h-4" />
-              <span>Kelola Kelas</span>
+              <span>Kelas Ajar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openKelasModal('kelompok')}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 min-h-[44px] cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4 accent-text" />
+              <span>
+                Kelompokkan Siswa{unassignedCount > 0 ? ` (${unassignedCount})` : ''}
+              </span>
             </button>
             <button
               type="button"
@@ -658,15 +692,15 @@ export function SiswaPage({
       <div className="surface-card rounded-2xl p-3 sm:p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-            Filter Kelas ({sortedKelas.length})
+            Filter Kelas Ajar ({sortedKelas.length})
           </div>
           <button
             type="button"
-            onClick={() => setKelasModalOpen(true)}
+            onClick={() => openKelasModal('kelas')}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#5e6ff4] dark:text-indigo-400 hover:underline cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Kelas</span>
+            <span>Tambah Kelas Manual</span>
           </button>
         </div>
 
@@ -682,6 +716,21 @@ export function SiswaPage({
           >
             Semua Kelas ({db.Siswa.length})
           </button>
+          {(unassignedCount > 0 || db.Siswa.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setSelectedKelas(UNASSIGNED_FILTER)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[38px] cursor-pointer transition-colors tabular-nums ${
+                selectedKelas === UNASSIGNED_FILTER
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : unassignedCount > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Belum Punya Kelas ({unassignedCount})
+            </button>
+          )}
           {sortedKelas.map((k) => {
             const active = selectedKelas === k.id;
             const total = countByKelas.get(k.id) || 0;
@@ -702,11 +751,27 @@ export function SiswaPage({
           })}
           {sortedKelas.length === 0 && (
             <span className="text-xs text-slate-500 dark:text-slate-400 py-2">
-              Belum ada kelas. Klik <strong>Tambah Kelas</strong> atau unggah Excel multi-kelas.
+              Belum ada kelas. Klik <strong>Tambah Kelas Manual</strong> atau unggah Excel multi-kelas.
             </span>
           )}
         </div>
       </div>
+
+      {unassignedCount > 0 && (
+        <div className="surface-card rounded-2xl px-4 py-3 bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs sm:text-sm text-amber-900 dark:text-amber-100">
+            <strong className="tabular-nums">{unassignedCount} siswa</strong> belum memiliki kelas ajar. Kelompokkan ke kelas secara manual atau ceklis serempak.
+          </div>
+          <button
+            type="button"
+            onClick={() => openKelasModal('kelompok')}
+            className="accent-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[38px] shrink-0 cursor-pointer whitespace-nowrap"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>Kelompokkan Sekarang</span>
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar Lanjutan */}
       <div className="surface-card rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -718,6 +783,7 @@ export function SiswaPage({
             className={inputCls}
           >
             <option value="">Semua kelas</option>
+            <option value={UNASSIGNED_FILTER}>Belum punya kelas ({unassignedCount})</option>
             {sortedKelas.map((k) => (
               <option key={k.id} value={k.id}>
                 {k.nama_kelas} ({countByKelas.get(k.id) || 0})
@@ -768,12 +834,81 @@ export function SiswaPage({
         </div>
       </div>
 
-      {/* Ringkasan filter */}
-      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums px-1">
-        Menampilkan {filtered.length} siswa · L:{' '}
-        {filtered.filter((s) => s.jenis_kelamin === 'L').length} · P:{' '}
-        {filtered.filter((s) => s.jenis_kelamin === 'P').length}
+      {/* Ringkasan filter & Ceklis Serempak */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          {filtered.length > 0 && (
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allFilteredSelected}
+                onChange={toggleSelectAllFiltered}
+                className="w-4 h-4 rounded accent-[var(--accent)]"
+              />
+              <span>Ceklis serempak ({filtered.length})</span>
+            </label>
+          )}
+          <span>
+            Menampilkan {filtered.length} siswa · L:{' '}
+            {filtered.filter((s) => s.jenis_kelamin === 'L').length} · P:{' '}
+            {filtered.filter((s) => s.jenis_kelamin === 'P').length}
+          </span>
+        </div>
       </div>
+
+      {selectedIds.size > 0 && (
+        <div className="surface-card rounded-2xl p-3.5 border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            {selectedIds.size} siswa terceklis siap dikelompokkan
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={bulkTargetKelasId}
+              onChange={(e) => setBulkTargetKelasId(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm min-h-[40px]"
+            >
+              <option value="">Pilih kelas tujuan...</option>
+              {sortedKelas.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nama_kelas}
+                </option>
+              ))}
+              <option value="__NEW__">+ Buat kelas baru manual...</option>
+            </select>
+            {bulkTargetKelasId === '__NEW__' && (
+              <input
+                type="text"
+                value={bulkNewKelasName}
+                onChange={(e) => setBulkNewKelasName(e.target.value)}
+                placeholder="Nama kelas baru (mis. VII C)"
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm min-h-[40px]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={handleBulkAssignFromList}
+              className="accent-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[40px] cursor-pointer whitespace-nowrap"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>Masukkan ke Kelas</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkUnassignFromList}
+              className="px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 text-xs font-medium text-amber-800 dark:text-amber-300 min-h-[40px] cursor-pointer whitespace-nowrap"
+            >
+              Lepas Kelas
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 min-h-[40px] cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         <EmptyState
@@ -781,45 +916,66 @@ export function SiswaPage({
           title="Belum ada data siswa"
           description="Tambahkan kelas lalu input siswa satu per satu, tempel daftar nama, atau unggah massal lewat Template Excel."
           actionLabel={db.Kelas.length === 0 ? 'Tambah Kelas' : 'Tambah Siswa'}
-          onAction={db.Kelas.length === 0 ? () => setKelasModalOpen(true) : openAdd}
+          onAction={db.Kelas.length === 0 ? () => openKelasModal('kelas') : openAdd}
         />
       ) : (
         <div className="surface-card rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
           {filtered.map((s) => {
-            const kelasName = db.Kelas.find((k) => k.id === s.kelas_id)?.nama_kelas || '-';
+            const hasValidKelas = Boolean(s.kelas_id && validKelasIds.has(s.kelas_id));
+            const kelasName = hasValidKelas
+              ? db.Kelas.find((k) => k.id === s.kelas_id)?.nama_kelas || 'Belum punya kelas'
+              : 'Belum punya kelas';
+            const checked = selectedIds.has(s.id);
             return (
               <div
                 key={s.id}
-                className="px-4 py-3.5 flex items-center justify-between gap-3"
+                className={`px-4 py-3.5 flex items-center justify-between gap-3 transition-colors ${
+                  checked ? 'bg-sky-50/60 dark:bg-sky-950/25' : ''
+                }`}
               >
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {s.nama}
-                  </div>
-                  <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap gap-x-1.5">
-                    <span className="font-medium text-[#5e6ff4] dark:text-indigo-400">
-                      {kelasName}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{s.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
-                    {s.nis && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>NIS {s.nis}</span>
-                      </>
-                    )}
-                    {s.nama_orang_tua && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Ortu: {s.nama_orang_tua}</span>
-                      </>
-                    )}
-                    {s.status !== 'Aktif' && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-amber-700 dark:text-amber-400">{s.status}</span>
-                      </>
-                    )}
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    aria-label={`Pilih ${s.nama}`}
+                    checked={checked}
+                    onChange={() => toggleSelectId(s.id)}
+                    className="w-4 h-4 rounded accent-[var(--accent)] shrink-0 cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {s.nama}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap gap-x-1.5">
+                      <span
+                        className={
+                          hasValidKelas
+                            ? 'font-medium text-[#5e6ff4] dark:text-indigo-400'
+                            : 'font-medium text-amber-700 dark:text-amber-400'
+                        }
+                      >
+                        {kelasName}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{s.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
+                      {s.nis && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>NIS {s.nis}</span>
+                        </>
+                      )}
+                      {s.nama_orang_tua && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Ortu: {s.nama_orang_tua}</span>
+                        </>
+                      )}
+                      {s.status !== 'Aktif' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-700 dark:text-amber-400">{s.status}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -836,7 +992,7 @@ export function SiswaPage({
                     onClick={() =>
                       askConfirm({
                         title: 'Hapus data siswa?',
-                        message: `Data siswa "${s.nama}" akan dihapus dari kelas ${kelasName}.`,
+                        message: `Data siswa "${s.nama}" akan dihapus${hasValidKelas ? ` dari kelas ${kelasName}` : ''}.`,
                         confirmLabel: 'Hapus',
                         destructive: true,
                         onConfirm: () => deleteRecord('Siswa', s.id),
@@ -854,161 +1010,15 @@ export function SiswaPage({
         </div>
       )}
 
-      {/* Modal Kelola Kelas */}
-      <Modal
+      <KelolaKelasModal
         open={kelasModalOpen}
-        title="Kelola Kelas Ajar"
-        subtitle="Tambah, ubah nama, atau hapus kelas langsung dari menu Data Siswa."
-        onClose={() => {
-          setKelasModalOpen(false);
-          setEditingKelasId(null);
+        initialTab={kelasModalTab}
+        onClose={() => setKelasModalOpen(false)}
+        onAfterDeleteKelas={(deletedId) => {
+          if (selectedKelas === deletedId) setSelectedKelas('');
+          if (bulkTargetKelasId === deletedId) setBulkTargetKelasId('');
         }}
-        maxWidth="max-w-xl"
-      >
-        <div className="space-y-5">
-          {/* Tambah cepat Tingkat + Rombel */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-end">
-            <div>
-              <label className={labelCls}>Tingkat</label>
-              <select
-                value={tingkatDraft}
-                onChange={(e) => setTingkatDraft(e.target.value)}
-                className={inputCls}
-              >
-                {TINGKAT_OPTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    Kelas {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Rombel</label>
-              <select
-                value={rombelDraft}
-                onChange={(e) => setRombelDraft(e.target.value)}
-                className={inputCls}
-              >
-                {ROMBEL_OPTIONS.map((r) => (
-                  <option key={r} value={r}>
-                    Rombel {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={addQuickKelas}
-              className="col-span-2 sm:col-span-1 accent-btn rounded-xl text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah</span>
-            </button>
-          </div>
-
-          {/* Tambah manual */}
-          <form onSubmit={addManualKelas} className="flex gap-2">
-            <input
-              type="text"
-              value={manualKelasDraft}
-              onChange={(e) => setManualKelasDraft(e.target.value)}
-              placeholder="Atau nama kelas manual (mis. VII Unggulan)"
-              className={inputCls}
-            />
-            <button
-              type="submit"
-              className="px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 min-h-[44px] cursor-pointer"
-            >
-              Tambah
-            </button>
-          </form>
-
-          {/* Daftar kelas terdaftar */}
-          <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Daftar Kelas ({sortedKelas.length})
-            </div>
-            {sortedKelas.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center text-xs text-slate-500">
-                Belum ada kelas terdaftar.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
-                {sortedKelas.map((k) => {
-                  const isEditing = editingKelasId === k.id;
-                  const count = countByKelas.get(k.id) || 0;
-                  return (
-                    <div
-                      key={k.id}
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white dark:bg-slate-900"
-                    >
-                      {isEditing ? (
-                        <div className="flex items-center gap-2 flex-1">
-                          <input
-                            type="text"
-                            value={editingKelasName}
-                            onChange={(e) => setEditingKelasName(e.target.value)}
-                            className={`${inputCls} min-h-[38px] py-1.5`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => saveEditKelas(k)}
-                            className="accent-btn px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[38px] cursor-pointer"
-                          >
-                            Simpan
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingKelasId(null)}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs min-h-[38px] cursor-pointer"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {k.nama_kelas}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                              {count} siswa · TA {k.tahun_ajaran}
-                              {(k.keterangan || '').toLowerCase().includes('guru wali')
-                                ? ' · Otomatis Guru Wali'
-                                : ''}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingKelasId(k.id);
-                                setEditingKelasName(k.nama_kelas);
-                              }}
-                              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                              aria-label={`Edit kelas ${k.nama_kelas}`}
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteKelas(k)}
-                              className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-                              aria-label={`Hapus kelas ${k.nama_kelas}`}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      </Modal>
+      />
 
       {/* Modal Pilihan Template Excel */}
       <Modal
@@ -1057,14 +1067,13 @@ export function SiswaPage({
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelCls}>Kelas *</label>
+              <label className={labelCls}>Kelas</label>
               <select
-                required
                 value={form.kelas_id}
                 onChange={(e) => setForm({ ...form, kelas_id: e.target.value })}
                 className={inputCls}
               >
-                <option value="">Pilih kelas</option>
+                <option value="">Belum punya kelas (atur nanti)</option>
                 {sortedKelas.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.nama_kelas}
@@ -1206,11 +1215,11 @@ export function SiswaPage({
           <div>
             <label className={labelCls}>Kelas Tujuan</label>
             <select
-              value={selectedKelas}
+              value={selectedKelas === UNASSIGNED_FILTER ? '' : selectedKelas}
               onChange={(e) => setSelectedKelas(e.target.value)}
               className={inputCls}
             >
-              <option value="">Pilih kelas</option>
+              <option value="">Belum punya kelas (kelompokkan nanti)</option>
               {sortedKelas.map((k) => (
                 <option key={k.id} value={k.id}>
                   {k.nama_kelas}
