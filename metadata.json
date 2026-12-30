@@ -1,0 +1,6 @@
+{
+  "name": "JurnalE",
+  "description": "Jurnal Guru Elektronik untuk administrasi guru Indonesia berbasis Google Drive pribadi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

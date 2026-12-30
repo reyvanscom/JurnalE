@@ -1,0 +1,264 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-soft: #e0f2fe;
+  --accent-soft-text: #0369a1;
+  --accent-border: #bae6fd;
+  --accent-ring: rgba(2, 132, 199, 0.25);
+  --surface-canvas: #f4f6fc;
+  --surface-card: #ffffff;
+  --surface-muted: #f0f3fa;
+  --surface-border: #e6eaf4;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+}
+
+.dark {
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-soft-text: #7dd3fc;
+  --accent-border: rgba(56, 189, 248, 0.32);
+  --accent-ring: rgba(56, 189, 248, 0.3);
+  --surface-canvas: #0b1120;
+  --surface-card: #111827;
+  --surface-muted: #1e293b;
+  --surface-border: #263244;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+}
+
+/* Tema 1: Biru Langit */
+[data-theme="sky"] {
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-soft: #e0f2fe;
+  --accent-soft-text: #0369a1;
+  --accent-border: #bae6fd;
+  --accent-ring: rgba(2, 132, 199, 0.25);
+}
+.dark[data-theme="sky"] {
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-soft-text: #7dd3fc;
+  --accent-border: rgba(56, 189, 248, 0.32);
+  --accent-ring: rgba(56, 189, 248, 0.3);
+}
+
+/* Tema 2: Hijau Segar */
+[data-theme="emerald"] {
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-soft: #d1fae5;
+  --accent-soft-text: #047857;
+  --accent-border: #a7f3d0;
+  --accent-ring: rgba(5, 150, 105, 0.25);
+}
+.dark[data-theme="emerald"] {
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --accent-soft: rgba(52, 211, 153, 0.14);
+  --accent-soft-text: #6ee7b7;
+  --accent-border: rgba(52, 211, 153, 0.32);
+  --accent-ring: rgba(52, 211, 153, 0.3);
+}
+
+/* Tema 3: Ungu Modern */
+[data-theme="violet"] {
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-soft: #ede9fe;
+  --accent-soft-text: #6d28d9;
+  --accent-border: #ddd6fe;
+  --accent-ring: rgba(124, 58, 237, 0.25);
+}
+.dark[data-theme="violet"] {
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-soft: rgba(167, 139, 250, 0.16);
+  --accent-soft-text: #c4b5fd;
+  --accent-border: rgba(167, 139, 250, 0.32);
+  --accent-ring: rgba(167, 139, 250, 0.3);
+}
+
+/* Tema 4: Oranye Hangat */
+[data-theme="orange"] {
+  --accent: #ea580c;
+  --accent-hover: #c2410c;
+  --accent-soft: #ffedd5;
+  --accent-soft-text: #c2410c;
+  --accent-border: #fed7aa;
+  --accent-ring: rgba(234, 88, 12, 0.25);
+}
+.dark[data-theme="orange"] {
+  --accent: #fb923c;
+  --accent-hover: #fdba74;
+  --accent-soft: rgba(251, 146, 60, 0.15);
+  --accent-soft-text: #fdba74;
+  --accent-border: rgba(251, 146, 60, 0.32);
+  --accent-ring: rgba(251, 146, 60, 0.3);
+}
+
+/* Tema 5: Pink Lembut */
+[data-theme="rose"] {
+  --accent: #db2777;
+  --accent-hover: #be185d;
+  --accent-soft: #fce7f3;
+  --accent-soft-text: #be185d;
+  --accent-border: #fbcfe8;
+  --accent-ring: rgba(219, 39, 119, 0.25);
+}
+.dark[data-theme="rose"] {
+  --accent: #f472b6;
+  --accent-hover: #f9a8d4;
+  --accent-soft: rgba(244, 114, 182, 0.15);
+  --accent-soft-text: #f9a8d4;
+  --accent-border: rgba(244, 114, 182, 0.32);
+  --accent-ring: rgba(244, 114, 182, 0.3);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.accent-btn {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+.dark .accent-btn {
+  color: #0b1120;
+}
+.accent-btn:hover {
+  background-color: var(--accent-hover);
+}
+
+.accent-soft-bg {
+  background-color: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.accent-text {
+  color: var(--accent-soft-text);
+}
+
+.accent-border {
+  border-color: var(--accent-border);
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  box-shadow: 0 2px 12px -4px rgba(15, 23, 42, 0.04);
+}
+
+.dark .surface-card {
+  box-shadow: none;
+}
+
+.surface-muted {
+  background-color: var(--surface-muted);
+}
+
+.hero-banner-indigo {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 52%, #0ea5e9 100%);
+}
+
+.dark .hero-banner-indigo {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 52%, #0284c7 100%);
+}
+
+.nav-active-ref {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border-left: 3px solid #2563eb;
+}
+
+.dark .nav-active-ref {
+  background-color: rgba(37, 99, 235, 0.16);
+  color: #93c5fd;
+  border-left: 3px solid #3b82f6;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .no-print {
+    display: none !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .print-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    zoom: var(--print-zoom, 1);
+  }
+  .print-sheet * {
+    color-adjust: exact;
+  }
+  .print-sheet thead {
+    display: table-header-group;
+  }
+  .print-sheet tr,
+  .print-sig-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
