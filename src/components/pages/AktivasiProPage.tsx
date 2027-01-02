@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -50,9 +50,17 @@ export function AktivasiProPage() {
     () => licenseState.session?.email || spreadsheet?.userEmail || ''
   );
   const [code, setCode] = useState('');
+  const [showChangeForm, setShowChangeForm] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    const bound = licenseState.session?.email || spreadsheet?.userEmail;
+    if (bound && !email) {
+      setEmail(bound);
+    }
+  }, [licenseState.session?.email, spreadsheet?.userEmail, email]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,9 +68,10 @@ export function AktivasiProPage() {
     const res = await activateLicense(email, code);
     if (res.ok) {
       setCode('');
+      setShowChangeForm(false);
       setFeedback({
         type: 'success',
-        text: 'Paket Pro berhasil diaktifkan. Seluruh fitur JurnalE kini terbuka untuk akun Google Anda.',
+        text: 'Paket Pro berhasil diaktifkan dan terikat pada email Google Anda.',
       });
     } else {
       setFeedback({
@@ -192,11 +201,22 @@ export function AktivasiProPage() {
 
       {/* Form Aktivasi Kode Lisensi */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 accent-text shrink-0" />
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {isPro ? 'Ganti atau Perbarui Kode Lisensi' : 'Masukkan Kode Lisensi Pro'}
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 accent-text shrink-0" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {isPro ? 'Lisensi Pro Terikat' : 'Masukkan Kode Lisensi Pro'}
+            </h2>
+          </div>
+          {isPro && (
+            <button
+              type="button"
+              onClick={() => setShowChangeForm((prev) => !prev)}
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {showChangeForm ? 'Tutup Form' : 'Ganti Kode Lisensi'}
+            </button>
+          )}
         </div>
 
         {feedback && (
@@ -217,72 +237,74 @@ export function AktivasiProPage() {
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls} htmlFor="aktivasi-email">
-                Email Akun Google Guru *
-              </label>
-              <input
-                id="aktivasi-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (feedback) setFeedback(null);
-                }}
-                placeholder="nama.guru@gmail.com"
-                className={inputCls}
-                autoComplete="email"
-              />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                Satu kode lisensi hanya terikat pada satu alamat email Google.
-              </p>
+        {(!isPro || showChangeForm) && (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelCls} htmlFor="aktivasi-email">
+                  Email Akun Google Guru *
+                </label>
+                <input
+                  id="aktivasi-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (feedback) setFeedback(null);
+                  }}
+                  placeholder="nama.guru@gmail.com"
+                  className={inputCls}
+                  autoComplete="email"
+                />
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Satu kode lisensi hanya terikat pada satu alamat email Google.
+                </p>
+              </div>
+
+              <div>
+                <label className={labelCls} htmlFor="aktivasi-kode">
+                  Kode Lisensi *
+                </label>
+                <input
+                  id="aktivasi-kode"
+                  type="text"
+                  required
+                  value={code}
+                  onChange={(e) => {
+                    setCode(normalizeActivationCodeInput(e.target.value));
+                    if (feedback) setFeedback(null);
+                  }}
+                  placeholder="JRN-XXXX-XXXX-XXXX"
+                  className={`${inputCls} font-mono uppercase tracking-wider`}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Contoh format kode: <span className="font-mono">JRN-XXXX-XXXX-XXXX</span>
+                </p>
+              </div>
             </div>
 
-            <div>
-              <label className={labelCls} htmlFor="aktivasi-kode">
-                Kode Lisensi *
-              </label>
-              <input
-                id="aktivasi-kode"
-                type="text"
-                required
-                value={code}
-                onChange={(e) => {
-                  setCode(normalizeActivationCodeInput(e.target.value));
-                  if (feedback) setFeedback(null);
-                }}
-                placeholder="JRN-XXXX-XXXX-XXXX"
-                className={`${inputCls} font-mono uppercase tracking-wider`}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                Contoh format kode: <span className="font-mono">JRN-XXXX-XXXX-XXXX</span>
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isVerifyingLicense || !email.trim() || !code.trim()}
-            className="accent-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold min-h-[44px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            {isVerifyingLicense ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Memeriksa Kode...</span>
-              </>
-            ) : (
-              <>
-                <KeyRound className="w-4 h-4" />
-                <span>Aktifkan</span>
-              </>
-            )}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={isVerifyingLicense || !email.trim() || !code.trim()}
+              className="accent-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold min-h-[44px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              {isVerifyingLicense ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memeriksa Kode...</span>
+                </>
+              ) : (
+                <>
+                  <KeyRound className="w-4 h-4" />
+                  <span>Aktifkan</span>
+                </>
+              )}
+            </button>
+          </form>
+        )}
       </section>
 
       {/* Perbandingan Paket Gratis vs Pro */}

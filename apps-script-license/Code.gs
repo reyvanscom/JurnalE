@@ -159,27 +159,30 @@ function verifySignedToken_(tokenStr) {
 }
 
 function getLicenseSpreadsheet_() {
+  var props = PropertiesService.getScriptProperties();
   var ss = null;
   try {
     var active = SpreadsheetApp.getActiveSpreadsheet();
-    if (active && active.getName() === LICENSE_DB_NAME) {
-      ss = active;
-    } else if (active && active.getSheetByName(LICENSE_SHEET_NAME)) {
+    if (active && (active.getName() === LICENSE_DB_NAME || active.getSheetByName(LICENSE_SHEET_NAME))) {
       ss = active;
     }
   } catch (e) {
     ss = null;
   }
 
-  var props = PropertiesService.getScriptProperties();
-  if (!ss) {
-    var storedId = props.getProperty('LICENSE_SPREADSHEET_ID');
-    if (storedId) {
-      try {
-        ss = SpreadsheetApp.openById(storedId);
-      } catch (e2) {
-        ss = null;
-      }
+  if (ss) {
+    if (props.getProperty('LICENSE_SPREADSHEET_ID') !== ss.getId()) {
+      props.setProperty('LICENSE_SPREADSHEET_ID', ss.getId());
+    }
+    return ss;
+  }
+
+  var storedId = props.getProperty('LICENSE_SPREADSHEET_ID');
+  if (storedId) {
+    try {
+      ss = SpreadsheetApp.openById(storedId);
+    } catch (e2) {
+      ss = null;
     }
   }
 
@@ -417,24 +420,22 @@ function handleActivate_(body) {
 
     if (!boundEmail) {
       sheet.getRange(rowIdx, 2).setValue(sanitizeCell_(email, 160));
-      if (!activatedAtRaw) {
-        sheet.getRange(rowIdx, 3).setValue(nowIso);
-        activatedAtIso = nowIso;
-      }
-      // Jika belum ada tanggal_berakhir manual tetapi catatan memuat durasi (mis. [DURASI:365H])
-      if (expMs === null) {
-        var durationDays = parseDurationDaysFromNotes_(notes);
-        if (durationDays > 0) {
-          var computedExpIso = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
-          sheet.getRange(rowIdx, 4).setValue(computedExpIso);
-          expiresAtIso = computedExpIso;
-        }
-      }
-    } else if (!activatedAtRaw) {
+    }
+    if (!activatedAtRaw) {
       sheet.getRange(rowIdx, 3).setValue(nowIso);
       activatedAtIso = nowIso;
     }
+    // Jika belum ada tanggal_berakhir manual tetapi catatan memuat durasi (mis. [DURASI:365H])
+    if (expMs === null && (!boundEmail || !activatedAtRaw)) {
+      var durationDays = parseDurationDaysFromNotes_(notes);
+      if (durationDays > 0) {
+        var computedExpIso = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+        sheet.getRange(rowIdx, 4).setValue(computedExpIso);
+        expiresAtIso = computedExpIso;
+      }
+    }
 
+    SpreadsheetApp.flush();
     clearRateLimit_(email);
     return buildProTokenResponse_(codeHash, email, activatedAtIso, expiresAtIso, nowMs);
   } finally {
@@ -712,6 +713,7 @@ function onOpen() {
       .addItem('2. Buat Kode Pro Baru', 'menuGenerateLicenses')
       .addItem('3. Cabut Lisensi', 'menuRevokeLicense')
       .addItem('4. Reset / Pindahkan Email Terikat', 'menuTransferLicense')
+      .addItem('5. Cek Status Kode', 'menuCheckCodeStatus')
       .addToUi();
   } catch (e) {
     // Abaikan jika dijalankan dari editor tanpa konteks UI
@@ -817,5 +819,52 @@ function menuTransferLicense() {
     result.ok
       ? 'Ikatan email lisensi berhasil diperbarui.'
       : result.error || 'Gagal memperbarui ikatan email.'
+  );
+}
+
+function menuCheckCodeStatus() {
+  var ui = SpreadsheetApp.getUi();
+  var res = ui.prompt(
+    'Cek Status Kode Lisensi',
+    'Masukkan kode lisensi (contoh: JRN-XXXX-XXXX-XXXX):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (res.getSelectedButton() !== ui.Button.OK) return;
+  var code = normalizeCode_(res.getResponseText());
+  if (!isValidCodeFormat_(code)) {
+    ui.alert('Format kode tidak valid. Gunakan format JRN-XXXX-XXXX-XXXX.');
+    return;
+  }
+
+  siapkanSpreadsheetLisensi();
+  var sheet = getLicensesSheet_();
+  var found = findLicenseRowByHash_(sheet, sha256Hex_(code));
+  if (!found) {
+    ui.alert(
+      'Kode TIDAK DITEMUKAN di sheet "Licenses" pada Spreadsheet ini.\n\n' +
+        'Pastikan kode dibuat di Spreadsheet ini dan tidak terhapus.'
+    );
+    return;
+  }
+
+  var row = found.row;
+  ui.alert(
+    'Kode DITEMUKAN (Baris ' +
+      found.rowIndex +
+      ')\n' +
+      'Status: ' +
+      normalizeStatusValue_(row[4]) +
+      '\n' +
+      'Email Terikat: ' +
+      (unsanitizeCell_(row[1]).trim() || '(Belum terikat — siap diaktifkan)') +
+      '\n' +
+      'Tanggal Aktivasi: ' +
+      (unsanitizeCell_(row[2]).trim() || '-') +
+      '\n' +
+      'Tanggal Berakhir: ' +
+      (row[3] ? String(row[3]) : 'Selamanya') +
+      '\n' +
+      'Catatan: ' +
+      (unsanitizeCell_(row[5]).trim() || '-')
   );
 }
