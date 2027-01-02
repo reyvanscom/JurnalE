@@ -35,10 +35,48 @@ export interface CachedLicenseSession {
   email: string;
   tier: 'pro';
   status: 'aktif' | 'dicabut';
+  source?: 'cloud' | 'apps-script';
+  activationType?: 'direct' | 'code';
   activated_at: string;
   last_verified_at: string;
   token_exp: string;
   expires_at: string | null;
+}
+
+export interface CloudProLicenseRecord {
+  id: string;
+  email: string;
+  status: 'aktif' | 'dicabut';
+  activationType: 'direct' | 'code';
+  codeHash: string;
+  activatedAt: string;
+  expiresAt: string | null;
+  note: string;
+  grantedBy: string;
+  updatedAt: string;
+}
+
+export interface CloudLicenseCodeRecord {
+  codeHash: string;
+  codeHint: string;
+  durationDays: number;
+  status: 'aktif' | 'terpakai' | 'dicabut';
+  boundEmail: string;
+  boundEmailHash: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  claimedAt: string | null;
+  expiresAt: string | null;
+  updatedAt: string;
+}
+
+export interface GeneratedLicenseCodeItem {
+  code: string;
+  codeHash: string;
+  codeHint: string;
+  durationDays: number;
+  note: string;
 }
 
 export interface LicenseStateSummary {
@@ -322,6 +360,7 @@ export interface DatabaseState {
 }
 
 export type SyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error' | 'local';
+export type AuthMode = 'oauth' | 'local';
 
 export type PageId =
   | 'beranda'
@@ -336,6 +375,7 @@ export type PageId =
   | 'pengingat'
   | 'rekap'
   | 'aktivasi'
+  | 'admin'
   | 'pengaturan'
   | 'lainnya';
 

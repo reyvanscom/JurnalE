@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCheck, ClipboardCheck, History } from 'lucide-react';
+import { BookOpen, CheckCheck, ClipboardCheck, History } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { ATTENDANCE_META, type Absensi, type AttendanceStatus } from '../../types';
 import { currentMonthRange, formatDateShortId, nowISO, todayISO } from '../../utils/date';
@@ -10,9 +10,11 @@ const STATUS_LIST: AttendanceStatus[] = ['H', 'S', 'I', 'A'];
 export function AbsensiPage({
   initialKelasId,
   initialMapel,
+  onQuickJurnal,
 }: {
   initialKelasId?: string;
   initialMapel?: string;
+  onQuickJurnal?: (preset: { kelasId: string; mapel: string; tanggal?: string }) => void;
 }) {
   const { db, profile, saveRecord, saveMany, toast } = useStore();
   const [tab, setTab] = useState<'input' | 'rekap'>('input');
@@ -218,7 +220,20 @@ export function AbsensiPage({
 
         {tab === 'input' ? (
           <div>
-            <label className={labelCls}>Tanggal</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Tanggal
+              </label>
+              {tanggal !== todayISO() && (
+                <button
+                  type="button"
+                  onClick={() => setTanggal(todayISO())}
+                  className="text-[11px] font-semibold accent-text hover:underline cursor-pointer"
+                >
+                  Hari Ini
+                </button>
+              )}
+            </div>
             <input
               type="date"
               value={tanggal}
@@ -270,14 +285,32 @@ export function AbsensiPage({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={markAllPresent}
-              className="accent-btn inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold min-h-[48px] shrink-0 cursor-pointer whitespace-nowrap"
-            >
-              <CheckCheck className="w-4 h-4" />
-              <span>Semua Hadir</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onQuickJurnal && kelasId && students.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onQuickJurnal({
+                      kelasId,
+                      mapel: mapel === 'Harian' ? profile?.mata_pelajaran || '' : mapel,
+                      tanggal,
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/55 text-sm font-semibold min-h-[48px] cursor-pointer whitespace-nowrap"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>Lanjut Tulis Jurnal</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={markAllPresent}
+                className="accent-btn inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold min-h-[48px] cursor-pointer whitespace-nowrap"
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>Semua Hadir</span>
+              </button>
+            </div>
           </div>
 
           {students.length === 0 ? (
@@ -360,20 +393,37 @@ export function AbsensiPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
-                  {rekapRows.map((r) => (
-                    <tr key={r.siswa.id}>
-                      <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                        {r.siswa.nama}
-                      </td>
-                      <td className="px-3 py-2.5 text-right">{r.H}</td>
-                      <td className="px-3 py-2.5 text-right">{r.S}</td>
-                      <td className="px-3 py-2.5 text-right">{r.I}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold text-rose-700 dark:text-rose-400">
-                        {r.A}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-medium">{r.pct}%</td>
-                    </tr>
-                  ))}
+                  {rekapRows.map((r) => {
+                    const needsAttention = r.total > 0 && (r.A >= 3 || r.pct < 75);
+                    return (
+                      <tr
+                        key={r.siswa.id}
+                        className={needsAttention ? 'bg-rose-50/50 dark:bg-rose-950/20' : ''}
+                      >
+                        <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
+                          <div>{r.siswa.nama}</div>
+                          {needsAttention && (
+                            <div className="text-[11px] font-medium text-rose-700 dark:text-rose-400">
+                              Perlu perhatian ({r.A >= 3 ? `Alpa ${r.A}x` : `Hadir ${r.pct}%`})
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">{r.H}</td>
+                        <td className="px-3 py-2.5 text-right">{r.S}</td>
+                        <td className="px-3 py-2.5 text-right">{r.I}</td>
+                        <td className="px-3 py-2.5 text-right font-semibold text-rose-700 dark:text-rose-400">
+                          {r.A}
+                        </td>
+                        <td
+                          className={`px-4 py-2.5 text-right font-medium ${
+                            needsAttention ? 'text-rose-700 dark:text-rose-400 font-semibold' : ''
+                          }`}
+                        >
+                          {r.pct}%
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

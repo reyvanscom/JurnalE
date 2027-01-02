@@ -40,91 +40,91 @@
 
 /* Tema 1: Biru Langit */
 [data-theme="sky"] {
-  --accent: #0284c7;
+  --accent: #0277bd;
   --accent-hover: #0369a1;
   --accent-soft: #e0f2fe;
   --accent-soft-text: #0369a1;
   --accent-border: #bae6fd;
-  --accent-ring: rgba(2, 132, 199, 0.25);
+  --accent-ring: rgba(2, 119, 189, 0.25);
 }
 .dark[data-theme="sky"] {
   --accent: #38bdf8;
   --accent-hover: #7dd3fc;
-  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-soft: rgba(56, 189, 248, 0.16);
   --accent-soft-text: #7dd3fc;
-  --accent-border: rgba(56, 189, 248, 0.32);
+  --accent-border: rgba(56, 189, 248, 0.34);
   --accent-ring: rgba(56, 189, 248, 0.3);
 }
 
 /* Tema 2: Hijau Segar */
 [data-theme="emerald"] {
-  --accent: #059669;
-  --accent-hover: #047857;
+  --accent: #047857;
+  --accent-hover: #065f46;
   --accent-soft: #d1fae5;
-  --accent-soft-text: #047857;
+  --accent-soft-text: #065f46;
   --accent-border: #a7f3d0;
-  --accent-ring: rgba(5, 150, 105, 0.25);
+  --accent-ring: rgba(4, 120, 87, 0.25);
 }
 .dark[data-theme="emerald"] {
   --accent: #34d399;
   --accent-hover: #6ee7b7;
-  --accent-soft: rgba(52, 211, 153, 0.14);
+  --accent-soft: rgba(52, 211, 153, 0.16);
   --accent-soft-text: #6ee7b7;
-  --accent-border: rgba(52, 211, 153, 0.32);
+  --accent-border: rgba(52, 211, 153, 0.34);
   --accent-ring: rgba(52, 211, 153, 0.3);
 }
 
 /* Tema 3: Ungu Modern */
 [data-theme="violet"] {
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
   --accent-soft: #ede9fe;
-  --accent-soft-text: #6d28d9;
+  --accent-soft-text: #5b21b6;
   --accent-border: #ddd6fe;
-  --accent-ring: rgba(124, 58, 237, 0.25);
+  --accent-ring: rgba(109, 40, 217, 0.25);
 }
 .dark[data-theme="violet"] {
   --accent: #a78bfa;
   --accent-hover: #c4b5fd;
-  --accent-soft: rgba(167, 139, 250, 0.16);
+  --accent-soft: rgba(167, 139, 250, 0.18);
   --accent-soft-text: #c4b5fd;
-  --accent-border: rgba(167, 139, 250, 0.32);
+  --accent-border: rgba(167, 139, 250, 0.34);
   --accent-ring: rgba(167, 139, 250, 0.3);
 }
 
 /* Tema 4: Oranye Hangat */
 [data-theme="orange"] {
-  --accent: #ea580c;
-  --accent-hover: #c2410c;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
   --accent-soft: #ffedd5;
-  --accent-soft-text: #c2410c;
+  --accent-soft-text: #9a3412;
   --accent-border: #fed7aa;
-  --accent-ring: rgba(234, 88, 12, 0.25);
+  --accent-ring: rgba(194, 65, 12, 0.25);
 }
 .dark[data-theme="orange"] {
   --accent: #fb923c;
   --accent-hover: #fdba74;
-  --accent-soft: rgba(251, 146, 60, 0.15);
+  --accent-soft: rgba(251, 146, 60, 0.18);
   --accent-soft-text: #fdba74;
-  --accent-border: rgba(251, 146, 60, 0.32);
+  --accent-border: rgba(251, 146, 60, 0.34);
   --accent-ring: rgba(251, 146, 60, 0.3);
 }
 
 /* Tema 5: Pink Lembut */
 [data-theme="rose"] {
-  --accent: #db2777;
-  --accent-hover: #be185d;
+  --accent: #be185d;
+  --accent-hover: #9d174d;
   --accent-soft: #fce7f3;
-  --accent-soft-text: #be185d;
+  --accent-soft-text: #9d174d;
   --accent-border: #fbcfe8;
-  --accent-ring: rgba(219, 39, 119, 0.25);
+  --accent-ring: rgba(190, 24, 93, 0.25);
 }
 .dark[data-theme="rose"] {
   --accent: #f472b6;
   --accent-hover: #f9a8d4;
-  --accent-soft: rgba(244, 114, 182, 0.15);
+  --accent-soft: rgba(244, 114, 182, 0.18);
   --accent-soft-text: #f9a8d4;
-  --accent-border: rgba(244, 114, 182, 0.32);
+  --accent-border: rgba(244, 114, 182, 0.34);
   --accent-ring: rgba(244, 114, 182, 0.3);
 }
 
@@ -197,15 +197,15 @@
 }
 
 .nav-active-ref {
-  background-color: #eff6ff;
-  color: #1d4ed8;
-  border-left: 3px solid #2563eb;
+  background-color: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border-left: 3px solid var(--accent);
 }
 
 .dark .nav-active-ref {
-  background-color: rgba(37, 99, 235, 0.16);
-  color: #93c5fd;
-  border-left: 3px solid #3b82f6;
+  background-color: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border-left: 3px solid var(--accent);
 }
 
 .tabular-nums {
@@ -214,6 +214,77 @@
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Official Google Sign-In Button Styling */
+.gsi-material-button {
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-sizing: border-box;
+  color: #1f2937;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 48px;
+  letter-spacing: 0.15px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 18px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+  vertical-align: middle;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.dark .gsi-material-button {
+  background-color: #f8fafc;
+  border-color: #e2e8f0;
+  color: #0f172a;
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.gsi-material-button:not(:disabled):hover {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  background-color: #f8fafc;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  position: relative;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gsi-material-button .gsi-material-button-contents {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (prefers-reduced-motion: reduce) {

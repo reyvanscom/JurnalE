@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -6,15 +6,16 @@ import {
   BookOpen,
   CalendarDays,
   CalendarOff,
+  CheckCircle2,
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
   Clock,
   FileSpreadsheet,
   GraduationCap,
-  KeyRound,
   Users,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { getHolidayStatusForDate, parseCustomCalendarDays } from '../../data/calendarData';
@@ -106,7 +107,14 @@ export function BerandaPage({
     tanggal?: string;
   }) => void;
 }) {
-  const { db, profile, settings, isPro } = useStore();
+  const { db, profile, settings } = useStore();
+  const [quickStartDismissed, setQuickStartDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('jurnale_quickstart_dismissed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const today = todayISO();
   const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
   const monthPrefix = today.slice(0, 7);
@@ -447,19 +455,85 @@ export function BerandaPage({
   const isNotEkstra =
     db.Pengaturan.find((p) => p.kunci === 'ekstra_nonaktif')?.nilai === '1';
 
-  const shortcuts: { id: PageId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'jadwal', label: 'Jadwal', icon: CalendarDays },
-    { id: 'absensi', label: 'Absensi', icon: ClipboardCheck },
-    { id: 'nilai', label: 'Nilai', icon: GraduationCap },
-    { id: 'jurnal', label: 'Jurnal', icon: BookOpen },
-    { id: 'siswa', label: 'Siswa', icon: Users },
+  const shortcuts: {
+    id: PageId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    cardTone: string;
+    iconTone: string;
+  }[] = [
+    {
+      id: 'jadwal',
+      label: 'Jadwal',
+      icon: CalendarDays,
+      cardTone:
+        'bg-sky-50/90 border-sky-200/85 hover:bg-sky-100/80 dark:bg-sky-950/35 dark:border-sky-800/60 dark:hover:bg-sky-950/55',
+      iconTone: 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950',
+    },
+    {
+      id: 'absensi',
+      label: 'Absensi',
+      icon: ClipboardCheck,
+      cardTone:
+        'bg-emerald-50/90 border-emerald-200/85 hover:bg-emerald-100/80 dark:bg-emerald-950/35 dark:border-emerald-800/60 dark:hover:bg-emerald-950/55',
+      iconTone: 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950',
+    },
+    {
+      id: 'nilai',
+      label: 'Nilai',
+      icon: GraduationCap,
+      cardTone:
+        'bg-violet-50/90 border-violet-200/85 hover:bg-violet-100/80 dark:bg-violet-950/35 dark:border-violet-800/60 dark:hover:bg-violet-950/55',
+      iconTone: 'bg-violet-600 text-white dark:bg-violet-400 dark:text-slate-950',
+    },
+    {
+      id: 'jurnal',
+      label: 'Jurnal',
+      icon: BookOpen,
+      cardTone:
+        'bg-amber-50/90 border-amber-200/85 hover:bg-amber-100/80 dark:bg-amber-950/35 dark:border-amber-800/60 dark:hover:bg-amber-950/55',
+      iconTone: 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950',
+    },
+    {
+      id: 'siswa',
+      label: 'Siswa',
+      icon: Users,
+      cardTone:
+        'bg-cyan-50/90 border-cyan-200/85 hover:bg-cyan-100/80 dark:bg-cyan-950/35 dark:border-cyan-800/60 dark:hover:bg-cyan-950/55',
+      iconTone: 'bg-cyan-600 text-white dark:bg-cyan-400 dark:text-slate-950',
+    },
     ...(isNotGuruWali
       ? []
-      : [{ id: 'wali' as PageId, label: 'Guru Wali', icon: UserCheck }]),
+      : [
+          {
+            id: 'wali' as PageId,
+            label: 'Guru Wali',
+            icon: UserCheck,
+            cardTone:
+              'bg-rose-50/90 border-rose-200/85 hover:bg-rose-100/80 dark:bg-rose-950/35 dark:border-rose-800/60 dark:hover:bg-rose-950/55',
+            iconTone: 'bg-rose-600 text-white dark:bg-rose-400 dark:text-slate-950',
+          },
+        ]),
     ...(isNotWaliKelas
       ? []
-      : [{ id: 'walikelas' as PageId, label: 'Wali Kelas', icon: ClipboardList }]),
-    { id: 'rekap', label: 'Rekap', icon: FileSpreadsheet },
+      : [
+          {
+            id: 'walikelas' as PageId,
+            label: 'Wali Kelas',
+            icon: ClipboardList,
+            cardTone:
+              'bg-indigo-50/90 border-indigo-200/85 hover:bg-indigo-100/80 dark:bg-indigo-950/35 dark:border-indigo-800/60 dark:hover:bg-indigo-950/55',
+            iconTone: 'bg-indigo-600 text-white dark:bg-indigo-400 dark:text-slate-950',
+          },
+        ]),
+    {
+      id: 'rekap',
+      label: 'Rekap',
+      icon: FileSpreadsheet,
+      cardTone:
+        'bg-teal-50/90 border-teal-200/85 hover:bg-teal-100/80 dark:bg-teal-950/35 dark:border-teal-800/60 dark:hover:bg-teal-950/55',
+      iconTone: 'bg-teal-600 text-white dark:bg-teal-400 dark:text-slate-950',
+    },
   ];
 
   return (
@@ -486,20 +560,9 @@ export function BerandaPage({
                 />
               )}
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug drop-shadow-[0_1px_8px_rgba(15,23,42,0.18)]">
-                    {getGreetingByTime()}, {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
-                  </h1>
-                  <span
-                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${
-                      isPro
-                        ? 'bg-emerald-400/95 text-slate-950'
-                        : 'bg-white/20 text-white border border-white/30'
-                    }`}
-                  >
-                    {isPro ? 'Pro' : 'Gratis'}
-                  </span>
-                </div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug drop-shadow-[0_1px_8px_rgba(15,23,42,0.18)]">
+                  {getGreetingByTime()}, {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+                </h1>
                 <p className="text-xs sm:text-sm text-sky-50 leading-relaxed">
                   {profile?.nama_sekolah || 'Sekolah belum diatur'} · TA {settings.tahun_ajaran_aktif}{' '}
                   ({settings.semester_aktif})
@@ -532,23 +595,123 @@ export function BerandaPage({
           </div>
         </section>
 
-        {/* Banner Versi Gratis */}
-        {!isPro && (
-          <div className="surface-card rounded-2xl px-4 py-3 border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
-              <KeyRound className="w-4 h-4 accent-text shrink-0" />
-              <span>Anda memakai versi Gratis. Aktifkan Pro untuk membuka semua fitur.</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('aktivasi')}
-              className="accent-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Aktivasi Pro</span>
-            </button>
-          </div>
-        )}
+        {/* Panduan Mulai Cepat untuk guru yang baru memulai */}
+        {!quickStartDismissed &&
+          (teachingClasses.length === 0 ||
+            activeStudentsCount === 0 ||
+            db.Jadwal.length === 0 ||
+            (db.Absensi.length === 0 && db.Jurnal.length === 0)) && (() => {
+            const step1Done = teachingClasses.length > 0 && activeStudentsCount > 0;
+            const step2Done = db.Jadwal.length > 0;
+            const step3Done = db.Absensi.length > 0 || db.Jurnal.length > 0;
+            const doneCount = [step1Done, step2Done, step3Done].filter(Boolean).length;
+            const guideSteps = [
+              {
+                num: 1,
+                title: 'Tambah Kelas & Data Siswa',
+                desc: 'Buat kelas ajar lalu tempel daftar nama atau impor Excel.',
+                done: step1Done,
+                page: 'siswa' as PageId,
+                cta: step1Done ? 'Kelola Siswa' : 'Atur Siswa',
+              },
+              {
+                num: 2,
+                title: 'Atur Jadwal Mengajar',
+                desc: 'Susun jam pelajaran mingguan agar pengingat & jurnal terpantau.',
+                done: step2Done,
+                page: 'jadwal' as PageId,
+                cta: step2Done ? 'Lihat Jadwal' : 'Buat Jadwal',
+              },
+              {
+                num: 3,
+                title: 'Mulai Absensi & Jurnal Pertama',
+                desc: 'Catat kehadiran siswa lalu lanjut tulis jurnal pertemuan.',
+                done: step3Done,
+                page: 'absensi' as PageId,
+                cta: 'Isi Absensi',
+              },
+            ];
+            return (
+              <section
+                aria-label="Panduan Mulai Cepat"
+                className="surface-card rounded-3xl p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                        Panduan Mulai Cepat
+                      </h2>
+                      <span className="text-xs font-semibold accent-text tabular-nums">
+                        {doneCount}/3 selesai
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Ikuti 3 langkah ringkas ini agar dasbor harian dan rekap otomatis siap digunakan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickStartDismissed(true);
+                      try {
+                        localStorage.setItem('jurnale_quickstart_dismissed_v1', 'true');
+                      } catch {
+                        // Abaikan
+                      }
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                    aria-label="Sembunyikan panduan mulai cepat"
+                    title="Sembunyikan"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {guideSteps.map((st) => (
+                    <button
+                      key={st.num}
+                      type="button"
+                      onClick={() => onNavigate(st.page)}
+                      className={`text-left rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors cursor-pointer ${
+                        st.done
+                          ? 'border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/25'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:border-blue-300 dark:hover:border-sky-700 hover:bg-blue-50/40 dark:hover:bg-sky-950/25'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[11px] font-bold tabular-nums ${
+                              st.done
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'accent-text'
+                            }`}
+                          >
+                            Langkah {st.num}
+                          </span>
+                          {st.done && (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          )}
+                        </div>
+                        <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {st.title}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          {st.desc}
+                        </p>
+                      </div>
+                      <div className="inline-flex items-center gap-1 text-xs font-semibold accent-text">
+                        <span>{st.done ? 'Selesai · Buka' : st.cta}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
 
         {/* Peringatan absensi hari ini */}
         {missingAttendance.length > 0 && (
@@ -635,7 +798,7 @@ export function BerandaPage({
                 <button
                   type="button"
                   onClick={() => onNavigate('siswa')}
-                  className="text-[11px] font-semibold text-[#2563eb] dark:text-sky-400 hover:underline cursor-pointer shrink-0"
+                  className="text-[11px] font-semibold accent-text hover:underline cursor-pointer shrink-0"
                 >
                   Kelola
                 </button>
@@ -746,12 +909,14 @@ export function BerandaPage({
                   key={s.id}
                   type="button"
                   onClick={() => onNavigate(s.id)}
-                  className="surface-card rounded-2xl px-1.5 py-3 flex flex-col items-center justify-center gap-1.5 hover:bg-blue-50/50 dark:hover:bg-slate-800/70 transition-colors min-h-[72px] cursor-pointer"
+                  className={`border rounded-2xl px-1.5 py-3 flex flex-col items-center justify-center gap-1.5 transition-colors min-h-[72px] cursor-pointer ${s.cardTone}`}
                 >
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${s.iconTone}`}
+                  >
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 leading-tight text-center whitespace-nowrap">
+                  <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 leading-tight text-center whitespace-nowrap">
                     {s.label}
                   </span>
                 </button>
@@ -778,7 +943,7 @@ export function BerandaPage({
             <button
               type="button"
               onClick={() => onNavigate('jadwal')}
-              className="text-xs font-semibold text-[#2563eb] dark:text-sky-400 inline-flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
+              className="text-xs font-semibold accent-text inline-flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
             >
               <span>Lihat semua</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -801,7 +966,7 @@ export function BerandaPage({
               <button
                 type="button"
                 onClick={() => onNavigate('jadwal')}
-                className="font-semibold text-[#2563eb] dark:text-sky-400 hover:underline cursor-pointer"
+                className="font-semibold accent-text hover:underline cursor-pointer"
               >
                 Jadwal
               </button>
@@ -916,38 +1081,58 @@ export function BerandaPage({
 
         {/* Ringkasan Angka */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-          <div className="surface-card rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Jumlah Kelas</div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl p-4 border bg-sky-50/90 border-sky-200/90 dark:bg-sky-950/35 dark:border-sky-800/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-sky-900 dark:text-sky-200">Jumlah Kelas</span>
+              <span className="w-7 h-7 rounded-lg bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
               {teachingClasses.length}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Kelas ajar</div>
+            <div className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-300">Kelas ajar</div>
           </div>
 
-          <div className="surface-card rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Siswa Aktif</div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl p-4 border bg-emerald-50/90 border-emerald-200/90 dark:bg-emerald-950/35 dark:border-emerald-800/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-emerald-900 dark:text-emerald-200">Siswa Aktif</span>
+              <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950 flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
               {activeStudentsCount}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Dari kelas ajar</div>
+            <div className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-300">Dari kelas ajar</div>
           </div>
 
-          <div className="surface-card rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Jurnal 7 Hari</div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl p-4 border bg-violet-50/90 border-violet-200/90 dark:bg-violet-950/35 dark:border-violet-800/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-violet-900 dark:text-violet-200">Jurnal 7 Hari</span>
+              <span className="w-7 h-7 rounded-lg bg-violet-600 text-white dark:bg-violet-400 dark:text-slate-950 flex items-center justify-center shrink-0">
+                <BookOpen className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
               {journalsThisWeek}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-300">
               Total {db.Jurnal.length}
             </div>
           </div>
 
-          <div className="surface-card rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Pengingat Aktif</div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl p-4 border bg-amber-50/90 border-amber-200/90 dark:bg-amber-950/35 dark:border-amber-800/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-amber-900 dark:text-amber-200">Pengingat Aktif</span>
+              <span className="w-7 h-7 rounded-lg bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950 flex items-center justify-center shrink-0">
+                <Bell className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
               {activeRemindersCount}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            <div className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-300 truncate">
               {upcomingReminders[0]?.judul || 'Tidak ada'}
             </div>
           </div>
@@ -1026,7 +1211,7 @@ export function BerandaPage({
             <button
               type="button"
               onClick={() => onNavigate('pengingat')}
-              className="text-xs font-semibold text-[#2563eb] dark:text-sky-400 hover:underline cursor-pointer"
+              className="text-xs font-semibold accent-text hover:underline cursor-pointer"
             >
               Kelola
             </button>

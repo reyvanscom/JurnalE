@@ -17,6 +17,7 @@ import {
   Menu,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Trophy,
   UserCheck,
   Users,
@@ -36,33 +37,124 @@ interface NavItem {
   id: PageId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  iconTone: string;
 }
 
 const DESKTOP_NAV_MAIN: NavItem[] = [
-  { id: 'beranda', label: 'Beranda', icon: Home },
-  { id: 'jadwal', label: 'Jadwal', icon: CalendarDays },
-  { id: 'absensi', label: 'Absensi', icon: ClipboardCheck },
-  { id: 'nilai', label: 'Nilai', icon: GraduationCap },
-  { id: 'jurnal', label: 'Jurnal', icon: BookOpen },
-  { id: 'siswa', label: 'Data Siswa', icon: Users },
+  {
+    id: 'beranda',
+    label: 'Beranda',
+    icon: Home,
+    iconTone: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+  },
+  {
+    id: 'jadwal',
+    label: 'Jadwal',
+    icon: CalendarDays,
+    iconTone: 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
+  },
+  {
+    id: 'absensi',
+    label: 'Absensi',
+    icon: ClipboardCheck,
+    iconTone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+  },
+  {
+    id: 'nilai',
+    label: 'Nilai',
+    icon: GraduationCap,
+    iconTone: 'bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300',
+  },
+  {
+    id: 'jurnal',
+    label: 'Jurnal',
+    icon: BookOpen,
+    iconTone: 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+  },
+  {
+    id: 'siswa',
+    label: 'Data Siswa',
+    icon: Users,
+    iconTone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950/70 dark:text-cyan-300',
+  },
 ];
 
 const DESKTOP_NAV_EXTRA: NavItem[] = [
-  { id: 'wali', label: 'Guru Wali', icon: UserCheck },
-  { id: 'walikelas', label: 'Wali Kelas', icon: ClipboardList },
-  { id: 'ekstra', label: 'Ekstrakurikuler', icon: Trophy },
-  { id: 'pengingat', label: 'Pengingat', icon: Bell },
-  { id: 'rekap', label: 'Rekap & Unduh', icon: FileSpreadsheet },
-  { id: 'aktivasi', label: 'Aktivasi Pro', icon: KeyRound },
-  { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+  {
+    id: 'wali',
+    label: 'Guru Wali',
+    icon: UserCheck,
+    iconTone: 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+  },
+  {
+    id: 'walikelas',
+    label: 'Wali Kelas',
+    icon: ClipboardList,
+    iconTone: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300',
+  },
+  {
+    id: 'ekstra',
+    label: 'Ekstrakurikuler',
+    icon: Trophy,
+    iconTone: 'bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300',
+  },
+  {
+    id: 'pengingat',
+    label: 'Pengingat',
+    icon: Bell,
+    iconTone: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950/70 dark:text-fuchsia-300',
+  },
+  {
+    id: 'rekap',
+    label: 'Rekap & Unduh',
+    icon: FileSpreadsheet,
+    iconTone: 'bg-teal-100 text-teal-700 dark:bg-teal-950/70 dark:text-teal-300',
+  },
+  {
+    id: 'aktivasi',
+    label: 'Lisensi Pro',
+    icon: KeyRound,
+    iconTone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+  },
+  {
+    id: 'pengaturan',
+    label: 'Pengaturan',
+    icon: Settings,
+    iconTone: 'bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  },
 ];
 
 const MOBILE_NAV: NavItem[] = [
-  { id: 'beranda', label: 'Beranda', icon: Home },
-  { id: 'jadwal', label: 'Jadwal', icon: CalendarDays },
-  { id: 'absensi', label: 'Absensi', icon: ClipboardCheck },
-  { id: 'nilai', label: 'Nilai', icon: GraduationCap },
-  { id: 'lainnya', label: 'Lainnya', icon: Menu },
+  {
+    id: 'beranda',
+    label: 'Beranda',
+    icon: Home,
+    iconTone: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+  },
+  {
+    id: 'jadwal',
+    label: 'Jadwal',
+    icon: CalendarDays,
+    iconTone: 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
+  },
+  {
+    id: 'absensi',
+    label: 'Absensi',
+    icon: ClipboardCheck,
+    iconTone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+  },
+  {
+    id: 'nilai',
+    label: 'Nilai',
+    icon: GraduationCap,
+    iconTone: 'bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300',
+  },
+  {
+    id: 'lainnya',
+    label: 'Lainnya',
+    icon: Menu,
+    iconTone: 'bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  },
 ];
 
 const MORE_PAGES: PageId[] = [
@@ -74,6 +166,7 @@ const MORE_PAGES: PageId[] = [
   'pengingat',
   'rekap',
   'aktivasi',
+  'admin',
   'pengaturan',
   'lainnya',
 ];
@@ -91,39 +184,62 @@ export function AppShell({
 }) {
   const {
     cloudConnected,
+    authMode,
+    needsAuth,
+    googleUser,
     settings,
     syncState,
+    lastSyncedAt,
     pendingCount,
     isOnline,
     spreadsheet,
     profile,
     syncNow,
+    signInWithGoogle,
     logoutAndClearDevice,
     askConfirm,
     isPro,
+    isAdmin,
   } = useStore();
 
+  const handleSyncButtonClick = () => {
+    if (authMode === 'oauth' && needsAuth) {
+      void signInWithGoogle();
+      return;
+    }
+    void syncNow(false);
+  };
+
   const renderSyncLabel = () => {
+    if (authMode === 'oauth' && needsAuth) {
+      return pendingCount > 0 ? `Masuk Google (${pendingCount})` : 'Hubungkan Google';
+    }
     if (!cloudConnected) return 'Lokal perangkat';
     if (!isOnline || syncState === 'offline') {
       return pendingCount > 0 ? `Offline, ${pendingCount} menunggu` : 'Offline';
     }
     if (syncState === 'syncing') return 'Menyimpan...';
     if (syncState === 'error') return 'Gagal, coba lagi';
-    if (pendingCount > 0) return `${pendingCount} perubahan menunggu`;
+    if (pendingCount > 0) {
+      return authMode === 'oauth' ? `Simpan ke Drive (${pendingCount})` : `${pendingCount} menunggu`;
+    }
     return 'Tersimpan di Drive';
   };
 
   const syncToneCls =
-    syncState === 'error'
-      ? 'text-rose-600 dark:text-rose-400'
-      : syncState === 'offline' || !isOnline
-        ? 'text-amber-700 dark:text-amber-400'
-        : syncState === 'syncing'
-          ? 'accent-text'
-          : !cloudConnected
-            ? 'text-slate-600 dark:text-slate-300'
-            : 'text-emerald-700 dark:text-emerald-400';
+    authMode === 'oauth' && needsAuth
+      ? 'text-amber-700 dark:text-amber-400'
+      : syncState === 'error'
+        ? 'text-rose-600 dark:text-rose-400'
+        : syncState === 'offline' || !isOnline
+          ? 'text-amber-700 dark:text-amber-400'
+          : syncState === 'syncing'
+            ? 'accent-text'
+            : pendingCount > 0 && authMode === 'oauth'
+              ? 'accent-text font-semibold'
+              : !cloudConnected
+                ? 'text-slate-600 dark:text-slate-300'
+                : 'text-emerald-700 dark:text-emerald-400';
 
   const handleLogout = () => {
     const warnPending =
@@ -167,13 +283,17 @@ export function AppShell({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`w-full flex items-center gap-3 pl-5 pr-3 py-2.5 rounded-r-2xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[42px] border-l-[3px] ${
+                  className={`w-full flex items-center gap-3 pl-5 pr-3 py-2 rounded-r-2xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[42px] border-l-[3px] ${
                     active
                       ? 'nav-active-ref font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px] shrink-0" />
+                  <span
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${item.iconTone}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </span>
                   <span>{item.label}</span>
                 </button>
               );
@@ -181,7 +301,7 @@ export function AppShell({
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
-            <div className="pl-5 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            <div className="pl-5 pb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Bimbingan & Lainnya
             </div>
             {DESKTOP_NAV_EXTRA.map((item) => {
@@ -192,20 +312,24 @@ export function AppShell({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`w-full flex items-center gap-3 pl-5 pr-3 py-2.5 rounded-r-2xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[42px] border-l-[3px] ${
+                  className={`w-full flex items-center gap-3 pl-5 pr-3 py-2 rounded-r-2xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[42px] border-l-[3px] ${
                     active
                       ? 'nav-active-ref font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px] shrink-0" />
+                  <span
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${item.iconTone}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </span>
                   <span className="truncate">{item.label}</span>
                   {item.id === 'aktivasi' && (
                     <span
                       className={`ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
                         isPro
                           ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
                       {isPro ? 'Pro' : 'Gratis'}
@@ -214,6 +338,22 @@ export function AppShell({
                 </button>
               );
             })}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className={`w-full flex items-center gap-3 pl-5 pr-3 py-2 rounded-r-2xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[42px] border-l-[3px] ${
+                  activePage === 'admin'
+                    ? 'nav-active-ref font-semibold'
+                    : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                }`}
+              >
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
+                <span className="truncate">Panel Admin</span>
+              </button>
+            )}
           </div>
         </nav>
 
@@ -227,14 +367,30 @@ export function AppShell({
               )}
               <span className="truncate">{renderSyncLabel()}</span>
             </div>
+            {cloudConnected && lastSyncedAt && (
+              <div className="mt-0.5 pl-5 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                Terakhir:{' '}
+                {new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                WIB
+              </div>
+            )}
             <div className="mt-2 flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void syncNow(false)}
+                onClick={handleSyncButtonClick}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-3 h-3 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
-                <span>Sinkronkan</span>
+                <span>
+                  {authMode === 'oauth' && needsAuth
+                    ? 'Masuk Ulang'
+                    : pendingCount > 0 && authMode === 'oauth'
+                      ? `Simpan (${pendingCount})`
+                      : 'Sinkronkan'}
+                </span>
               </button>
               {hasSheetUrl && (
                 <a
@@ -261,24 +417,11 @@ export function AppShell({
                 sizeClass="w-8 h-8 text-[11px]"
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                    {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('aktivasi')}
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 cursor-pointer ${
-                      isPro
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    {isPro ? 'Pro' : 'Gratis'}
-                  </button>
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                  {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {settings.tahun_ajaran_aktif} · {settings.semester_aktif}
+                  {googleUser?.email || `${settings.tahun_ajaran_aktif} · ${settings.semester_aktif}`}
                 </div>
               </div>
             </div>
@@ -317,7 +460,7 @@ export function AppShell({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void syncNow(false)}
+              onClick={handleSyncButtonClick}
               className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 min-h-[36px] px-2 rounded-lg cursor-pointer ${syncToneCls}`}
               aria-label="Sinkronkan sekarang"
             >
@@ -360,7 +503,7 @@ export function AppShell({
             <GlobalSearchButton onNavigate={onNavigate} />
             <button
               type="button"
-              onClick={() => void syncNow(false)}
+              onClick={handleSyncButtonClick}
               className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap min-h-[40px] ${syncToneCls}`}
             >
               {syncState === 'syncing' ? (
@@ -395,21 +538,8 @@ export function AppShell({
             </button>
             <div className="hidden lg:flex items-center gap-2.5 pl-2 ml-1 border-l border-slate-200 dark:border-slate-800">
               <div className="text-right min-w-0 max-w-[165px]">
-                <div className="flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('aktivasi')}
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 cursor-pointer ${
-                      isPro
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    {isPro ? 'Pro' : 'Gratis'}
-                  </button>
-                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
-                  </span>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {profile?.mata_pelajaran || 'Pendidik'}
@@ -450,10 +580,16 @@ export function AppShell({
                 className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors cursor-pointer ${
                   active
                     ? 'accent-text font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <span
+                  className={`w-7 h-6 rounded-lg inline-flex items-center justify-center transition-transform ${
+                    item.iconTone
+                  } ${active ? 'scale-105 ring-1 ring-current/25 shadow-xs' : 'opacity-90'}`}
+                >
+                  <Icon className="w-4 h-4" />
+                </span>
                 <span className="text-[11px] leading-none whitespace-nowrap">{item.label}</span>
               </button>
             );

@@ -2,7 +2,11 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import type { JurnalQuickPreset } from './components/pages/JurnalPage';
-import { InitialSetup, WelcomeLanding } from './components/pages/WelcomeSetup';
+import {
+  GoogleReconnectGate,
+  InitialSetup,
+  WelcomeLanding,
+} from './components/pages/WelcomeSetup';
 import { BrandLogo } from './components/ui/BrandLogo';
 import { AlarmOverlay } from './components/ui/AlarmOverlay';
 import { ConfirmDialog, ToastHost } from './components/ui/FeedbackOverlays';
@@ -48,6 +52,9 @@ const RekapPage = lazy(() =>
 const AktivasiProPage = lazy(() =>
   import('./components/pages/AktivasiProPage').then((m) => ({ default: m.AktivasiProPage }))
 );
+const AdminLisensiPage = lazy(() =>
+  import('./components/pages/AdminLisensiPage').then((m) => ({ default: m.AdminLisensiPage }))
+);
 const PengaturanPage = lazy(() =>
   import('./components/pages/PengaturanPage').then((m) => ({ default: m.PengaturanPage }))
 );
@@ -69,6 +76,10 @@ function JurnalEApp() {
     db,
     hasStarted,
     isStorageReady,
+    isCheckingAuth,
+    authMode,
+    needsAuth,
+    allowOfflineBypass,
     settings,
     activeAlarm,
     dismissActiveAlarm,
@@ -77,7 +88,6 @@ function JurnalEApp() {
     toast,
   } = useStore();
   const [activePage, setActivePage] = useState<PageId>('beranda');
-  const [forceSetup, setForceSetup] = useState(false);
   const [pinConfigured, setPinConfigured] = useState(() => hasPinLock());
   const [pinUnlocked, setPinUnlocked] = useState(() => !hasPinLock());
   const [absensiPreset, setAbsensiPreset] = useState<{ kelasId?: string; mapel?: string }>({});
@@ -169,13 +179,15 @@ function JurnalEApp() {
     />
   );
 
-  if (!isStorageReady) {
+  if (!isStorageReady || isCheckingAuth) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--surface-canvas)] text-[var(--text-primary)]">
         <BrandLogo size={44} />
         <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin accent-text" />
-          <span>Menyiapkan penyimpanan lokal...</span>
+          <span>
+            {!isStorageReady ? 'Menyiapkan penyimpanan lokal...' : 'Memeriksa sesi Google...'}
+          </span>
         </div>
       </div>
     );
@@ -195,7 +207,7 @@ function JurnalEApp() {
   if (!hasStarted) {
     return (
       <>
-        <WelcomeLanding onProceedSetup={() => setForceSetup(true)} />
+        <WelcomeLanding onProceedSetup={() => setActivePage('beranda')} />
         {alarmLayer}
         <ToastHost />
         <ConfirmDialog />
@@ -203,12 +215,22 @@ function JurnalEApp() {
     );
   }
 
-  if (forceSetup || !settings.setup_selesai) {
+  if (authMode === 'oauth' && needsAuth && !allowOfflineBypass) {
+    return (
+      <>
+        <GoogleReconnectGate />
+        {alarmLayer}
+        <ToastHost />
+        <ConfirmDialog />
+      </>
+    );
+  }
+
+  if (!settings.setup_selesai) {
     return (
       <>
         <InitialSetup
           onComplete={() => {
-            setForceSetup(false);
             setActivePage('beranda');
           }}
         />
@@ -236,6 +258,7 @@ function JurnalEApp() {
           <AbsensiPage
             initialKelasId={absensiPreset.kelasId}
             initialMapel={absensiPreset.mapel}
+            onQuickJurnal={handleQuickJurnal}
           />
         );
       case 'nilai':
@@ -262,6 +285,8 @@ function JurnalEApp() {
         return <RekapPage onOpenSettings={() => navigate('pengaturan')} />;
       case 'aktivasi':
         return <AktivasiProPage />;
+      case 'admin':
+        return <AdminLisensiPage />;
       case 'pengaturan':
         return <PengaturanPage />;
       case 'lainnya':

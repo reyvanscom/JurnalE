@@ -1,0 +1,330 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email_verified == true;
+    }
+
+    function verifiedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256(val) {
+      return val is string
+        && val.size() == 64
+        && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        verifiedEmail() == 'reyvanscom@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'createdAt'])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 160
+        && data.name is string
+        && data.name.size() <= 120
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProLicense(data) {
+      return data.keys().hasAll([
+          'email',
+          'status',
+          'activationType',
+          'codeHash',
+          'activatedAt',
+          'expiresAt',
+          'note',
+          'grantedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'status',
+          'activationType',
+          'codeHash',
+          'activatedAt',
+          'expiresAt',
+          'note',
+          'grantedBy',
+          'updatedAt'
+        ])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 160
+        && data.status in ['aktif', 'dicabut']
+        && data.activationType in ['direct', 'code']
+        && data.codeHash is string
+        && (data.codeHash == '' || isValidSha256(data.codeHash))
+        && data.activatedAt is timestamp
+        && (data.expiresAt == null || data.expiresAt is timestamp)
+        && data.note is string
+        && data.note.size() <= 240
+        && data.grantedBy is string
+        && data.grantedBy.size() >= 3
+        && data.grantedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLicenseCode(data) {
+      return data.keys().hasAll([
+          'codeHash',
+          'codeHint',
+          'durationDays',
+          'status',
+          'boundEmail',
+          'boundEmailHash',
+          'note',
+          'createdBy',
+          'createdAt',
+          'claimedAt',
+          'expiresAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash',
+          'codeHint',
+          'durationDays',
+          'status',
+          'boundEmail',
+          'boundEmailHash',
+          'note',
+          'createdBy',
+          'createdAt',
+          'claimedAt',
+          'expiresAt',
+          'updatedAt'
+        ])
+        && isValidSha256(data.codeHash)
+        && data.codeHint is string
+        && data.codeHint.size() >= 8
+        && data.codeHint.size() <= 32
+        && data.durationDays is int
+        && data.durationDays >= 0
+        && data.durationDays <= 3650
+        && data.status in ['aktif', 'terpakai', 'dicabut']
+        && data.boundEmail is string
+        && data.boundEmail.size() <= 160
+        && data.boundEmailHash is string
+        && (data.boundEmailHash == '' || isValidSha256(data.boundEmailHash))
+        && data.note is string
+        && data.note.size() <= 240
+        && data.createdBy is string
+        && data.createdBy.size() >= 5
+        && data.createdBy.size() <= 160
+        && data.createdAt is timestamp
+        && (data.claimedAt == null || data.claimedAt is timestamp)
+        && (data.expiresAt == null || data.expiresAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isCodeBatchConsistent(licenseId, data) {
+      let codeDocBefore = get(/databases/$(database)/documents/license_codes/$(data.codeHash)).data;
+      let codeDocAfter = getAfter(/databases/$(database)/documents/license_codes/$(data.codeHash)).data;
+      return codeDocBefore.status == 'aktif'
+        && codeDocBefore.boundEmail == ''
+        && codeDocAfter.status == 'terpakai'
+        && codeDocAfter.boundEmail == verifiedEmail()
+        && codeDocAfter.boundEmailHash == licenseId
+        && data.expiresAt == codeDocAfter.expiresAt;
+    }
+
+    function isSelfCodeRedemption(licenseId, data) {
+      return isVerifiedUser()
+        && isValidSha256(licenseId)
+        && data.email == verifiedEmail()
+        && data.status == 'aktif'
+        && data.activationType == 'code'
+        && isValidSha256(data.codeHash)
+        && data.grantedBy == 'self_redeem'
+        && data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/license_codes/$(data.codeHash))
+        && existsAfter(/databases/$(database)/documents/license_codes/$(data.codeHash))
+        && isCodeBatchConsistent(licenseId, data);
+    }
+
+    function isValidCodeExpiryMatch(days, incomingExpiresAt) {
+      return (days == 0 && incomingExpiresAt == null)
+        || (
+          days > 0
+          && incomingExpiresAt is timestamp
+          && incomingExpiresAt >= request.time + duration.value(days, 'd') - duration.value(5, 'm')
+          && incomingExpiresAt <= request.time + duration.value(days, 'd') + duration.value(5, 'm')
+        );
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'role']);
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /pro_licenses/{licenseId} {
+      allow get: if isValidId(licenseId)
+        && (isAdmin() || (isVerifiedUser() && resource != null && resource.data.email == verifiedEmail()));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.email == verifiedEmail());
+
+      allow create: if isValidId(licenseId)
+        && isValidProLicense(incoming())
+        && incoming().activatedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || isSelfCodeRedemption(licenseId, incoming())
+        );
+
+      allow update: if isValidId(licenseId)
+        && isValidProLicense(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().activatedAt == existing().activatedAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'status',
+              'activationType',
+              'codeHash',
+              'expiresAt',
+              'note',
+              'grantedBy',
+              'updatedAt'
+            ])
+          )
+          || (
+            incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'activationType',
+              'codeHash',
+              'activatedAt',
+              'expiresAt',
+              'note',
+              'grantedBy',
+              'updatedAt'
+            ])
+            && incoming().activatedAt == request.time
+            && isSelfCodeRedemption(licenseId, incoming())
+          )
+        );
+
+      allow delete: if isValidId(licenseId) && isAdmin();
+    }
+
+    match /license_codes/{codeHash} {
+      allow get: if isValidId(codeHash)
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && (
+              resource == null
+              || (resource.data.status == 'aktif' && resource.data.boundEmail == '')
+              || resource.data.boundEmail == verifiedEmail()
+            )
+          )
+        );
+      allow list: if isAdmin();
+
+      allow create: if isValidId(codeHash)
+        && isAdmin()
+        && isValidLicenseCode(incoming())
+        && incoming().codeHash == codeHash
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'aktif'
+        && incoming().boundEmail == ''
+        && incoming().boundEmailHash == ''
+        && incoming().claimedAt == null;
+
+      allow update: if isValidId(codeHash)
+        && isValidLicenseCode(incoming())
+        && incoming().codeHash == existing().codeHash
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'durationDays',
+              'status',
+              'boundEmail',
+              'boundEmailHash',
+              'note',
+              'claimedAt',
+              'expiresAt',
+              'updatedAt'
+            ])
+          )
+          || (
+            isVerifiedUser()
+            && existing().status == 'aktif'
+            && existing().boundEmail == ''
+            && incoming().status == 'terpakai'
+            && incoming().boundEmail == verifiedEmail()
+            && isValidSha256(incoming().boundEmailHash)
+            && incoming().claimedAt == request.time
+            && isValidCodeExpiryMatch(existing().durationDays, incoming().expiresAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'boundEmail',
+              'boundEmailHash',
+              'claimedAt',
+              'expiresAt',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/pro_licenses/$(incoming().boundEmailHash))
+            && getAfter(/databases/$(database)/documents/pro_licenses/$(incoming().boundEmailHash)).data.email == verifiedEmail()
+            && getAfter(/databases/$(database)/documents/pro_licenses/$(incoming().boundEmailHash)).data.codeHash == codeHash
+          )
+        );
+
+      allow delete: if isValidId(codeHash) && isAdmin();
+    }
+  }
+}

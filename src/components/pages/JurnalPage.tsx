@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CalendarOff, Camera, Edit3, Plus, Trash2, Users, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarOff,
+  Camera,
+  Copy,
+  Edit3,
+  Plus,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { getHolidayStatusForDate, parseCustomCalendarDays } from '../../data/calendarData';
-import { apiUploadPhoto } from '../../services/api';
 import type { Jurnal } from '../../types';
 import { formatDateId, nowISO, todayISO } from '../../utils/date';
-import { cleanText, generateId, isSafeImageDataUrl, isSafeJournalPhotoSrc } from '../../utils/security';
+import { cleanText, generateId, isSafeJournalPhotoSrc } from '../../utils/security';
 import {
   compressJournalPhoto,
-  compressJournalPhotoForDrive,
   getAttendanceDigest,
   parsePerangkatList,
   PerangkatAjarPanel,
@@ -25,8 +34,15 @@ export interface JurnalQuickPreset {
 }
 
 export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPreset }) {
-  const { db, profile, cloudConnected, isOnline, saveRecord, deleteRecord, setSetting, askConfirm, toast } =
-    useStore();
+  const {
+    db,
+    profile,
+    saveRecord,
+    deleteRecord,
+    setSetting,
+    askConfirm,
+    toast,
+  } = useStore();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<'jurnal' | 'perangkat'>('jurnal');
@@ -35,7 +51,6 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Jurnal | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [form, setForm] = useState({
     tanggal: todayISO(),
@@ -48,7 +63,6 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
     tindak_lanjut: '',
   });
   const [formPhoto, setFormPhoto] = useState<string>('');
-  const [formDrivePhoto, setFormDrivePhoto] = useState<string>('');
 
   const perangkatList = useMemo(() => parsePerangkatList(db.Pengaturan), [db.Pengaturan]);
   const customDays = useMemo(() => parseCustomCalendarDays(db.Pengaturan), [db.Pengaturan]);
@@ -132,7 +146,6 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
       tindak_lanjut: '',
     });
     setFormPhoto('');
-    setFormDrivePhoto('');
     setModalOpen(true);
   };
 
@@ -149,8 +162,24 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
       tindak_lanjut: j.tindak_lanjut,
     });
     setFormPhoto(photoMap.get(j.id) || '');
-    setFormDrivePhoto('');
     setModalOpen(true);
+  };
+
+  const openDuplicate = (j: Jurnal) => {
+    setEditing(null);
+    setForm({
+      tanggal: todayISO(),
+      kelas_id: j.kelas_id,
+      mata_pelajaran: j.mata_pelajaran,
+      jam_ke: j.jam_ke,
+      materi: j.materi,
+      kegiatan: j.kegiatan,
+      catatan: j.catatan,
+      tindak_lanjut: j.tindak_lanjut,
+    });
+    setFormPhoto('');
+    setModalOpen(true);
+    toast('Materi disalin. Pilih kelas atau sesuaikan tanggal/jam lalu simpan.', 'info');
   };
 
   const handleUsePerangkat = (item: PerangkatAjarItem) => {
@@ -167,7 +196,6 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
       tindak_lanjut: '',
     });
     setFormPhoto('');
-    setFormDrivePhoto('');
     setModalOpen(true);
   };
 
@@ -175,17 +203,9 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const [compact, hiRes] = await Promise.all([
-        compressJournalPhoto(file),
-        compressJournalPhotoForDrive(file).catch(() => ''),
-      ]);
+      const compact = await compressJournalPhoto(file);
       setFormPhoto(compact);
-      setFormDrivePhoto(hiRes || compact);
-      toast(
-        cloudConnected && isOnline
-          ? 'Foto siap diunggah ke Google Drive saat jurnal disimpan.'
-          : 'Foto dokumentasi siap dilampirkan.'
-      );
+      toast('Foto dokumentasi siap dilampirkan.');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
     } finally {
@@ -193,7 +213,7 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.kelas_id || !cleanText(form.materi)) {
       toast('Kelas dan materi wajib diisi.', 'error');
@@ -216,36 +236,9 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
     };
 
     const existingPhoto = photoMap.get(recordId) || '';
-    let finalPhotoValue = formPhoto;
-
-    if (
-      formPhoto &&
-      formPhoto !== existingPhoto &&
-      isSafeImageDataUrl(formPhoto) &&
-      cloudConnected &&
-      isOnline
-    ) {
-      setIsUploadingPhoto(true);
-      try {
-        const upRes = await apiUploadPhoto({
-          fileName: `jurnal-${form.tanggal}-${recordId.slice(0, 8)}`,
-          mimeType: 'image/jpeg',
-          base64Data: formDrivePhoto || formPhoto,
-        });
-        if (upRes.ok && upRes.data?.viewUrl) {
-          finalPhotoValue = upRes.data.viewUrl;
-          toast('Foto berhasil disimpan ke folder Foto Jurnal di Google Drive.');
-        }
-      } catch {
-        // Fallback otomatis ke base64 ringkas di Pengaturan bila offline atau Code.gs v1.2
-      } finally {
-        setIsUploadingPhoto(false);
-      }
-    }
-
     saveRecord('Jurnal', record);
-    if (finalPhotoValue !== existingPhoto) {
-      setSetting(`jurnal_foto_${recordId}`, finalPhotoValue);
+    if (formPhoto !== existingPhoto) {
+      setSetting(`jurnal_foto_${recordId}`, formPhoto);
     }
     setModalOpen(false);
   };
@@ -262,6 +255,22 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
       catatan: prev.catatan ? `${prev.catatan}\n${summaryText}` : summaryText,
     }));
   };
+
+  const duplicateWarning = useMemo(() => {
+    if (!modalOpen || !form.kelas_id || !form.tanggal) return null;
+    const normMapel = form.mata_pelajaran.trim().toLowerCase();
+    const normJam = form.jam_ke.trim().toLowerCase();
+    return (
+      db.Jurnal.find(
+        (item) =>
+          item.id !== editing?.id &&
+          item.tanggal === form.tanggal &&
+          item.kelas_id === form.kelas_id &&
+          item.mata_pelajaran.trim().toLowerCase() === normMapel &&
+          item.jam_ke.trim().toLowerCase() === normJam
+      ) || null
+    );
+  }, [db.Jurnal, editing?.id, form.jam_ke, form.kelas_id, form.mata_pelajaran, form.tanggal, modalOpen]);
 
   return (
     <div className="space-y-5">
@@ -407,6 +416,15 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
+                          onClick={() => openDuplicate(j)}
+                          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          aria-label="Duplikat jurnal"
+                          title="Duplikat untuk kelas atau pertemuan lain"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEdit(j)}
                           className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           aria-label="Edit jurnal"
@@ -542,6 +560,17 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
               <CalendarOff className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
               <span>
                 Tanggal {formatDateId(form.tanggal)} termasuk hari libur ({formHoliday.reasonText}), sehingga jurnal tidak wajib diisi.
+              </span>
+            </div>
+          )}
+
+          {duplicateWarning && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-3.5 py-2.5 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                Sudah ada jurnal untuk <strong>{getKelasName(form.kelas_id)}</strong>
+                {form.jam_ke ? ` (Jam ke-${form.jam_ke})` : ''} pada tanggal ini dengan materi:{' '}
+                <em>{duplicateWarning.materi}</em>. Pastikan bukan entri ganda.
               </span>
             </div>
           )}
@@ -692,7 +721,6 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
                     type="button"
                     onClick={() => {
                       setFormPhoto('');
-                      setFormDrivePhoto('');
                     }}
                     className="px-2.5 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                   >
@@ -713,10 +741,9 @@ export function JurnalPage({ initialPreset }: { initialPreset?: JurnalQuickPrese
             </button>
             <button
               type="submit"
-              disabled={isUploadingPhoto}
-              className="accent-btn px-5 py-2.5 rounded-xl text-sm font-medium min-h-[44px] cursor-pointer disabled:opacity-60"
+              className="accent-btn px-5 py-2.5 rounded-xl text-sm font-medium min-h-[44px] cursor-pointer"
             >
-              {isUploadingPhoto ? 'Mengunggah Foto...' : 'Simpan Jurnal'}
+              Simpan Jurnal
             </button>
           </div>
         </form>

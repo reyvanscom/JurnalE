@@ -121,6 +121,70 @@ export function decodeSignedTokenPayload(token: string): SignedTokenPayload | nu
   return parsed;
 }
 
+export const DRIVE_LICENSE_TOKEN_KEY = 'lisensi_pro_token';
+export const DRIVE_LICENSE_EMAIL_KEY = 'lisensi_pro_email';
+
+export function isCloudLicenseToken(token: string): boolean {
+  return typeof token === 'string' && token.startsWith('cloud:');
+}
+
+export function buildCloudLicenseSession(params: {
+  licenseId: string;
+  email: string;
+  activationType?: 'direct' | 'code';
+  activatedAt?: string;
+  expiresAt?: string | null;
+}): CachedLicenseSession {
+  const nowIso = new Date().toISOString();
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+  return {
+    token: `cloud:${params.licenseId}`,
+    email: cleanEmail,
+    tier: 'pro',
+    status: 'aktif',
+    source: 'cloud',
+    activationType: params.activationType || 'direct',
+    activated_at: cleanText(String(params.activatedAt || nowIso), 40),
+    last_verified_at: cleanText(nowIso, 40),
+    token_exp: cleanText(new Date(Date.now() + OFFLINE_GRACE_MS).toISOString(), 40),
+    expires_at: params.expiresAt ?? null,
+  };
+}
+
+export function buildSessionFromToken(token: string): CachedLicenseSession | null {
+  if (!token || typeof token !== 'string') return null;
+  const payload = decodeSignedTokenPayload(token);
+  if (!payload) return null;
+
+  const email = String(payload.email || '').trim().toLowerCase();
+  if (!email || !isValidEmailAddress(email)) return null;
+
+  const verifiedAt = cleanText(
+    String(payload.verified_at || new Date().toISOString()),
+    40
+  );
+  const activatedAt = cleanText(
+    String(payload.activated_at || verifiedAt || new Date().toISOString()),
+    40
+  );
+  const tokenExp = cleanText(
+    String(payload.token_exp || new Date(Date.now() + OFFLINE_GRACE_MS).toISOString()),
+    40
+  );
+
+  return {
+    token: token.trim(),
+    email,
+    tier: 'pro',
+    status: 'aktif',
+    source: 'apps-script',
+    activated_at: activatedAt,
+    last_verified_at: verifiedAt,
+    token_exp: tokenExp,
+    expires_at: payload.expires_at ?? null,
+  };
+}
+
 export function loadCachedLicenseSession(): CachedLicenseSession | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -128,6 +192,27 @@ export function loadCachedLicenseSession(): CachedLicenseSession | null {
     if (!raw) return null;
     const parsed = safeJsonParse<Partial<CachedLicenseSession>>(raw);
     if (!parsed || typeof parsed !== 'object' || !parsed.token) return null;
+
+    if (isCloudLicenseToken(parsed.token)) {
+      const email = String(parsed.email || '').trim().toLowerCase();
+      if (!email || !isValidEmailAddress(email)) return null;
+      return {
+        token: parsed.token,
+        email,
+        tier: 'pro',
+        status: parsed.status === 'dicabut' ? 'dicabut' : 'aktif',
+        source: 'cloud',
+        activationType: parsed.activationType === 'code' ? 'code' : 'direct',
+        activated_at: cleanText(String(parsed.activated_at || new Date().toISOString()), 40),
+        last_verified_at: cleanText(
+          String(parsed.last_verified_at || new Date().toISOString()),
+          40
+        ),
+        token_exp: cleanText(String(parsed.token_exp || ''), 40),
+        expires_at: parsed.expires_at ?? null,
+      };
+    }
+
     const payload = decodeSignedTokenPayload(parsed.token);
     if (!payload) return null;
 
@@ -139,6 +224,7 @@ export function loadCachedLicenseSession(): CachedLicenseSession | null {
       email,
       tier: 'pro',
       status: parsed.status === 'dicabut' ? 'dicabut' : 'aktif',
+      source: 'apps-script',
       activated_at: cleanText(
         String(payload.activated_at || parsed.activated_at || new Date().toISOString()),
         40

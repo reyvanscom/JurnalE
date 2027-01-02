@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { AlarmClock, Bell, BellOff, BookOpen, Clock, Copy, Edit3, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlarmClock,
+  AlertTriangle,
+  Bell,
+  BellOff,
+  BookOpen,
+  Clock,
+  Copy,
+  Edit3,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { ALARM_SOUND_OPTIONS, DAYS_OF_WEEK, type Jadwal } from '../../types';
 import { getDayNameId, nowISO, toMinutes } from '../../utils/date';
@@ -44,6 +55,40 @@ export function JadwalPage({
   const daySchedules = [...db.Jadwal]
     .filter((j) => j.hari === activeDay)
     .sort((a, b) => toMinutes(a.jam_mulai) - toMinutes(b.jam_mulai));
+
+  const overlappingDayIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (let i = 0; i < daySchedules.length; i++) {
+      const a = daySchedules[i];
+      const aStart = toMinutes(a.jam_mulai);
+      const aEnd = toMinutes(a.jam_selesai);
+      for (let k = i + 1; k < daySchedules.length; k++) {
+        const b = daySchedules[k];
+        const bStart = toMinutes(b.jam_mulai);
+        const bEnd = toMinutes(b.jam_selesai);
+        if (aStart < bEnd && bStart < aEnd) {
+          ids.add(a.id);
+          ids.add(b.id);
+        }
+      }
+    }
+    return ids;
+  }, [daySchedules]);
+
+  const conflictingSchedule = useMemo(() => {
+    if (!modalOpen) return null;
+    const startA = toMinutes(form.jam_mulai);
+    const endA = toMinutes(form.jam_selesai);
+    if (endA <= startA) return null;
+    return (
+      db.Jadwal.find((j) => {
+        if (j.id === editing?.id || j.hari !== form.hari) return false;
+        const startB = toMinutes(j.jam_mulai);
+        const endB = toMinutes(j.jam_selesai);
+        return startA < endB && startB < endA;
+      }) || null
+    );
+  }, [db.Jadwal, editing?.id, form.hari, form.jam_mulai, form.jam_selesai, modalOpen]);
 
   const getKelasName = (kelasId: string) =>
     db.Kelas.find((k) => k.id === kelasId)?.nama_kelas || 'Kelas dihapus';
@@ -241,6 +286,14 @@ export function JadwalPage({
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-1.5 gap-y-0.5">
                     <span>{item.ruangan || 'Ruang belum diisi'}</span>
+                    {overlappingDayIds.has(item.id) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">
+                          Jam bentrok dengan jadwal lain
+                        </span>
+                      </>
+                    )}
                     {item.alarm_aktif && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -389,6 +442,19 @@ export function JadwalPage({
               />
             </div>
           </div>
+
+          {conflictingSchedule && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-3.5 py-2.5 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                Jadwal bentrok di hari {form.hari} dengan{' '}
+                <strong>
+                  {getKelasName(conflictingSchedule.kelas_id)} — {conflictingSchedule.mata_pelajaran}
+                </strong>{' '}
+                ({conflictingSchedule.jam_mulai}–{conflictingSchedule.jam_selesai}).
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

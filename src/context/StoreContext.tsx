@@ -2,20 +2,28 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { APP_META } from '../config';
 import { createEmptyDatabase } from '../data/emptyDatabase';
 import {
-  apiBulkSave,
-  apiGetBootstrap,
-  apiPing,
-  clearScriptUrlLocal,
-  getScriptUrl,
-  hasCustomScriptUrl,
-  isEnvConfiguredScriptUrl,
-  saveScriptUrlLocal,
-  validateScriptUrl,
-} from '../services/api';
+  getAccessToken,
+  googleLogout,
+  googleSignIn,
+  initGoogleAuth,
+  type GoogleAuthUser,
+} from '../services/googleAuth';
+import {
+  clearOAuthDriveMetadata,
+  oauthBulkSave,
+  oauthGetBootstrap,
+} from '../services/googleSheetsDb';
+import {
+  checkIsAdminUser,
+  fetchCloudLicenseForCurrentUser,
+  parseFirestoreErrorMessage,
+  redeemCodeInFirestore,
+} from '../services/licenseFirestore';
 import type {
   ActiveAlarmItem,
   AlarmSoundId,
   AppSettingsConfig,
+  AuthMode,
   CachedLicenseSession,
   ColorMode,
   DatabaseState,
@@ -32,7 +40,10 @@ import { playAlarmPreview, startAlarmLoop, stopAlarmLoop } from '../utils/alarmA
 import { nowISO } from '../utils/date';
 import {
   activateLicenseApi,
+  buildSessionFromToken,
   clearCachedLicenseSession,
+  DRIVE_LICENSE_EMAIL_KEY,
+  DRIVE_LICENSE_TOKEN_KEY,
   evaluateLicenseSummary,
   loadCachedLicenseSession,
   recordDailyLicenseCheckMs,
@@ -158,12 +169,19 @@ interface StoreContextValue {
   spreadsheet: SpreadsheetInfo | null;
   syncState: SyncState;
   syncMessage: string;
+  lastSyncedAt: string | null;
   pendingCount: number;
   isOnline: boolean;
   cloudConnected: boolean;
-  scriptUrl: string;
-  hasCustomUrl: boolean;
-  isEnvScriptUrl: boolean;
+  authMode: AuthMode;
+  isCheckingAuth: boolean;
+  needsAuth: boolean;
+  googleUser: GoogleAuthUser | null;
+  hasGoogleToken: boolean;
+  isLoggingInGoogle: boolean;
+  authNotice: string | null;
+  allowOfflineBypass: boolean;
+  setAllowOfflineBypass: (val: boolean) => void;
   hasStarted: boolean;
   isStorageReady: boolean;
   storageBackend: 'indexeddb' | 'localstorage';
@@ -188,16 +206,18 @@ interface StoreContextValue {
   updateProfile: (patch: Partial<Profil>) => void;
   setTheme: (theme: ThemeId) => void;
   setColorMode: (mode: ColorMode) => void;
+  signInWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
+  disconnectGoogleAccount: () => Promise<void>;
   startAppWithGoogle: () => Promise<boolean>;
-  connectDriveUrl: (rawUrl: string) => Promise<{ ok: boolean; error?: string }>;
-  disconnectDriveUrl: () => void;
   pushAllLocalToDrive: () => Promise<void>;
+  pullFromDrive: () => Promise<void>;
   syncNow: (silent?: boolean) => Promise<void>;
   exportBackupJson: () => void;
   restoreBackupJson: (jsonText: string) => { ok: boolean; error?: string };
   logoutAndClearDevice: () => void;
   licenseState: LicenseStateSummary;
   isPro: boolean;
+  isAdmin: boolean;
   isVerifyingLicense: boolean;
   activateLicense: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   refreshLicense: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -209,12 +229,26 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 
 const META_STARTED_KEY = 'jurnale_started_v1';
 const META_SHEET_INFO_KEY = 'jurnale_sheet_info_v1';
+const META_AUTH_MODE_KEY = 'jurnale_auth_mode_v1';
+const META_LAST_SYNCED_KEY = 'jurnale_last_synced_at_v1';
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [scriptUrl, setScriptUrl] = useState<string>(() => getScriptUrl());
-  const cloudConnected = scriptUrl.length > 0;
-  const isEnvScriptUrl = isEnvConfiguredScriptUrl();
-  const [hasCustomUrl, setHasCustomUrl] = useState<boolean>(() => hasCustomScriptUrl());
+  const [authMode, setAuthMode] = useState<AuthMode>(() => {
+    const saved = localStorage.getItem(META_AUTH_MODE_KEY);
+    return saved === 'oauth' ? 'oauth' : 'local';
+  });
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const [needsAuth, setNeedsAuth] = useState<boolean>(() => {
+    const saved = localStorage.getItem(META_AUTH_MODE_KEY);
+    return saved === 'oauth';
+  });
+  const [googleUser, setGoogleUser] = useState<GoogleAuthUser | null>(null);
+  const [hasGoogleToken, setHasGoogleToken] = useState<boolean>(false);
+  const [isLoggingInGoogle, setIsLoggingInGoogle] = useState<boolean>(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [allowOfflineBypass, setAllowOfflineBypass] = useState<boolean>(false);
+
+  const cloudConnected = authMode === 'oauth' && hasGoogleToken;
 
   const [db, setDb] = useState<DatabaseState>(() => {
     const raw = localStorage.getItem(APP_META.storageKey);
@@ -273,11 +307,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('localstorage');
   const [isBootstrapping, setIsBootstrapping] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>(() => {
-    const hasUrl = getScriptUrl().length > 0;
-    if (!hasUrl) return 'local';
+    if (authMode !== 'oauth') return 'local';
     return navigator.onLine ? 'idle' : 'offline';
   });
   const [syncMessage, setSyncMessage] = useState<string>('');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(META_LAST_SYNCED_KEY);
+    } catch {
+      return null;
+    }
+  });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarmItem | null>(null);
@@ -290,12 +330,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     message: string;
   } | null>(null);
   const [isVerifyingLicense, setIsVerifyingLicense] = useState<boolean>(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
 
   const dbRef = useRef<DatabaseState>(db);
   const queueRef = useRef<SyncOperation[]>(queue);
+  const authModeRef = useRef<AuthMode>(authMode);
   const cloudConnectedRef = useRef<boolean>(cloudConnected);
   const isSyncingRef = useRef(false);
-  const syncTimerRef = useRef<number | null>(null);
+  const autoSyncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    authModeRef.current = authMode;
+    localStorage.setItem(META_AUTH_MODE_KEY, authMode);
+  }, [authMode]);
+
+  useEffect(() => {
+    const unsubscribe = initGoogleAuth({
+      onAuthSuccess: (user) => {
+        setGoogleUser(user);
+        setHasGoogleToken(true);
+        setNeedsAuth(false);
+        setAuthNotice(null);
+        setIsCheckingAuth(false);
+      },
+      onNeedsToken: (user) => {
+        setGoogleUser(user);
+        setHasGoogleToken(false);
+        setNeedsAuth(authModeRef.current === 'oauth');
+        setIsCheckingAuth(false);
+      },
+      onSignedOut: () => {
+        setGoogleUser(null);
+        setHasGoogleToken(false);
+        setNeedsAuth(authModeRef.current === 'oauth');
+        setIsCheckingAuth(false);
+      },
+    });
+    return unsubscribe;
+  }, []);
 
   // Hydrate & migrasi otomatis dari localStorage ke IndexedDB (kapasitas jauh lebih besar)
   useEffect(() => {
@@ -460,27 +532,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme, colorMode]);
 
-  // Flush queue ke Apps Script secara batch
-  const syncNow = useCallback(
-    async (silent = false) => {
-      if (!cloudConnectedRef.current) {
-        setSyncState('local');
-        if (!silent) {
-          toast('Google Drive belum dihubungkan. Buka menu Pengaturan untuk menempelkan URL Web App.', 'info');
-        }
-        return;
-      }
-      if (!navigator.onLine) {
-        setSyncState('offline');
-        if (!silent) toast('Perangkat sedang offline. Perubahan akan dikirim saat online.', 'info');
-        return;
-      }
-      if (isSyncingRef.current) return;
-
-      const ops = queueRef.current;
-      if (ops.length === 0) {
-        setSyncState('synced');
-        if (!silent) toast('Semua data sudah tersimpan di Google Drive.');
+  const executeOAuthSyncConfirmed = useCallback(
+    async (ops: SyncOperation[], silent = false) => {
+      if (isSyncingRef.current || ops.length === 0) return;
+      if (!getAccessToken()) {
+        setHasGoogleToken(false);
+        setNeedsAuth(true);
+        setAuthNotice('Sesi Google diperlukan untuk menyimpan perubahan ke Google Drive.');
         return;
       }
 
@@ -488,12 +546,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setSyncState('syncing');
       setSyncMessage('Menyimpan ke Google Drive...');
 
-      // Kirim hingga 250 operasi sekaligus
       const batch = ops.slice(0, 250);
       const sentIds = new Set(batch.map((o) => o.opId));
-      const res = await apiBulkSave(batch);
+      const res = await oauthBulkSave(batch, googleUser?.email);
 
       isSyncingRef.current = false;
+
+      if (res.unauthorized) {
+        setHasGoogleToken(false);
+        setNeedsAuth(true);
+        setAllowOfflineBypass(false);
+        setSyncState('error');
+        setAuthNotice(
+          res.error || 'Sesi Google berakhir. Silakan masuk kembali dengan Google.'
+        );
+        if (!silent) toast('Sesi Google berakhir. Silakan masuk kembali.', 'error');
+        return;
+      }
 
       if (res.ok) {
         const nextQueue = queueRef.current.filter((o) => !sentIds.has(o.opId));
@@ -501,57 +570,202 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setQueue(nextQueue);
         if (res.data?.spreadsheet) {
           setSpreadsheet(res.data.spreadsheet);
-          if (res.data.spreadsheet.recreated && res.message) {
-            toast(res.message, 'info');
-          }
+        }
+        const syncedTs = nowISO();
+        setLastSyncedAt(syncedTs);
+        try {
+          localStorage.setItem(META_LAST_SYNCED_KEY, syncedTs);
+        } catch {
+          // Abaikan
         }
         setSyncState(nextQueue.length > 0 ? 'syncing' : 'synced');
         setSyncMessage('Tersimpan di Drive');
         if (nextQueue.length > 0) {
           window.setTimeout(() => {
-            void syncNow(silent);
-          }, 400);
+            void executeOAuthSyncConfirmed(nextQueue, silent);
+          }, 300);
         } else if (!silent) {
-          toast('Perubahan berhasil disinkronkan ke Google Drive.');
+          toast('Perubahan berhasil disimpan ke Google Drive & Sheets Anda.');
         }
       } else {
         setSyncState('error');
         setSyncMessage(res.error || 'Gagal menyinkronkan');
-        if (!silent) toast(res.error || 'Gagal menyinkronkan data.', 'error');
+        if (!silent) toast(res.error || 'Gagal menyinkronkan ke Google Sheets.', 'error');
       }
     },
-    [toast]
+    [googleUser?.email, toast]
   );
 
-  // Jadwalkan auto-sync 1.2 detik setelah perubahan
+  // Flush queue ke Google Sheets OAuth (dengan konfirmasi pengguna)
+  const syncNow = useCallback(
+    async (silent = false) => {
+      if (authModeRef.current !== 'oauth') {
+        setSyncState('local');
+        if (!silent) {
+          toast('Anda sedang menggunakan mode lokal perangkat. Masuk dengan Google di Pengaturan untuk sinkronisasi Drive.', 'info');
+        }
+        return;
+      }
+
+      if (!getAccessToken()) {
+        setHasGoogleToken(false);
+        setNeedsAuth(true);
+        setAllowOfflineBypass(false);
+        setAuthNotice(
+          'Sesi Google belum aktif atau telah berakhir. Klik Masuk dengan Google untuk menyinkronkan.'
+        );
+        if (!silent) {
+          toast('Silakan masuk ulang dengan Google untuk menyinkronkan ke Drive.', 'info');
+        }
+        return;
+      }
+      if (!navigator.onLine) {
+        setSyncState('offline');
+        if (!silent) toast('Perangkat sedang offline. Perubahan akan disimpan saat online.', 'info');
+        return;
+      }
+      if (isSyncingRef.current) return;
+
+      const ops = queueRef.current;
+      if (ops.length === 0) {
+        setSyncState('syncing');
+        const boot = await oauthGetBootstrap({ userEmail: googleUser?.email });
+        if (boot.unauthorized) {
+          setHasGoogleToken(false);
+          setNeedsAuth(true);
+          setSyncState('error');
+          setAuthNotice(boot.error || 'Sesi Google berakhir. Silakan masuk kembali.');
+          return;
+        }
+        if (boot.ok && boot.data) {
+          setSpreadsheet(boot.data.spreadsheet);
+          const syncedTs = nowISO();
+          setLastSyncedAt(syncedTs);
+          try {
+            localStorage.setItem(META_LAST_SYNCED_KEY, syncedTs);
+          } catch {
+            // Abaikan
+          }
+          setSyncState('synced');
+          setSyncMessage('Tersimpan di Drive');
+          if (!silent) toast('Semua data sudah sinkron dengan Google Drive.');
+        } else {
+          setSyncState('error');
+          if (!silent) toast(boot.error || 'Gagal memeriksa Google Drive.', 'error');
+        }
+        return;
+      }
+
+      const saveCount = ops.filter((o) => o.type === 'save').length;
+      const deleteCount = ops.filter((o) => o.type === 'delete').length;
+
+      if (silent) {
+        if (deleteCount === 0) {
+          void executeOAuthSyncConfirmed(ops, true);
+        }
+        return;
+      }
+
+      if (deleteCount === 0) {
+        void executeOAuthSyncConfirmed(ops, false);
+        return;
+      }
+
+      const sheetList = Array.from(new Set(ops.map((o) => o.sheet))).join(', ');
+      askConfirm({
+        title: 'Simpan perubahan ke Google Sheets?',
+        message: `Akan memperbarui ${saveCount} data dan menghapus ${deleteCount} data pada spreadsheet "Database JurnalE" (tab: ${sheetList}). Lanjutkan sinkronisasi ke Google Drive Anda?`,
+        confirmLabel: 'Ya, Hapus & Sinkronkan',
+        destructive: true,
+        onConfirm: () => {
+          void executeOAuthSyncConfirmed(ops, false);
+        },
+      });
+    },
+    [askConfirm, executeOAuthSyncConfirmed, googleUser?.email, toast]
+  );
+
+  // Jadwalkan sinkronisasi otomatis untuk penyimpanan non-destruktif saat terhubung ke Drive
   const scheduleSync = useCallback(() => {
-    if (!cloudConnectedRef.current) {
+    if (autoSyncTimerRef.current !== null) {
+      window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
+
+    if (authModeRef.current !== 'oauth') {
       setSyncState('local');
       return;
     }
+
     if (!navigator.onLine) {
       setSyncState('offline');
       return;
     }
-    if (syncTimerRef.current) {
-      window.clearTimeout(syncTimerRef.current);
+
+    const tokenActive = Boolean(hasGoogleToken && getAccessToken());
+    if (!tokenActive) {
+      setSyncState('local');
+      return;
     }
-    syncTimerRef.current = window.setTimeout(() => {
-      void syncNow(true);
-    }, 1200);
-  }, [syncNow]);
+
+    setSyncState('idle');
+    autoSyncTimerRef.current = window.setTimeout(() => {
+      autoSyncTimerRef.current = null;
+      const pending = queueRef.current;
+      if (
+        authModeRef.current === 'oauth' &&
+        navigator.onLine &&
+        getAccessToken() &&
+        !isSyncingRef.current &&
+        pending.length > 0 &&
+        pending.every((o) => o.type === 'save')
+      ) {
+        void executeOAuthSyncConfirmed(pending, true);
+      }
+    }, 2500);
+  }, [executeOAuthSyncConfirmed, hasGoogleToken]);
+
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current !== null) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Peringatkan pengguna jika menutup tab saat masih ada antrean yang belum tersinkronkan
+  useEffect(() => {
+    if (authMode !== 'oauth' || queue.length === 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [authMode, queue.length]);
 
   // Monitor status online/offline
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      if (cloudConnectedRef.current) {
-        void syncNow(true);
+      if (authModeRef.current === 'oauth') {
+        if (getAccessToken()) {
+          setSyncState('idle');
+          if (queueRef.current.length > 0) {
+            scheduleSync();
+          }
+        } else {
+          setSyncState('local');
+        }
       }
     };
     const onOffline = () => {
       setIsOnline(false);
-      if (cloudConnectedRef.current) setSyncState('offline');
+      if (autoSyncTimerRef.current !== null) {
+        window.clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+      if (authModeRef.current === 'oauth') setSyncState('offline');
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -559,11 +773,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [syncNow]);
+  }, [scheduleSync]);
 
   const enqueueOp = useCallback(
     (ops: SyncOperation[]) => {
-      if (!cloudConnectedRef.current) return;
+      if (!cloudConnectedRef.current && authModeRef.current !== 'oauth') return;
       setQueue((prev) => {
         const next = [...prev, ...ops];
         queueRef.current = next;
@@ -808,8 +1022,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pushAllLocalToDrive = useCallback(async () => {
-    if (!cloudConnectedRef.current) {
-      toast('Hubungkan URL Google Apps Script terlebih dahulu di Pengaturan.', 'error');
+    if (authModeRef.current !== 'oauth') {
+      toast('Masuk dengan Google terlebih dahulu di menu Pengaturan.', 'error');
+      return;
+    }
+    if (!getAccessToken()) {
+      setHasGoogleToken(false);
+      setNeedsAuth(true);
+      toast('Silakan masuk kembali dengan Google terlebih dahulu.', 'error');
       return;
     }
     const ops = buildAllSaveOps(dbRef.current);
@@ -817,118 +1037,133 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toast('Belum ada data lokal untuk dikirim ke Google Drive.', 'info');
       return;
     }
-    queueRef.current = ops;
-    setQueue(ops);
-    await syncNow(false);
-  }, [buildAllSaveOps, syncNow, toast]);
+    askConfirm({
+      title: 'Kirim seluruh data lokal ke Google Sheets?',
+      message: `Sebanyak ${ops.length} baris data lokal akan ditulis/diperbarui ke spreadsheet "Database JurnalE" di Google Drive Anda.`,
+      confirmLabel: 'Ya, Kirim ke Drive',
+      onConfirm: () => {
+        queueRef.current = ops;
+        setQueue(ops);
+        void executeOAuthSyncConfirmed(ops, false);
+      },
+    });
+  }, [askConfirm, buildAllSaveOps, executeOAuthSyncConfirmed, toast]);
 
-  const connectDriveUrl = useCallback(
-    async (rawUrl: string): Promise<{ ok: boolean; error?: string }> => {
-      const check = validateScriptUrl(rawUrl);
-      if (!check.ok) {
-        return { ok: false, error: check.error };
-      }
+  const signInWithGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    setIsLoggingInGoogle(true);
+    setAuthNotice(null);
+    try {
+      const result = await googleSignIn();
+      setGoogleUser(result.user);
+      setHasGoogleToken(true);
+      setNeedsAuth(false);
+      setAllowOfflineBypass(false);
+      authModeRef.current = 'oauth';
+      setAuthMode('oauth');
+      cloudConnectedRef.current = true;
 
       setIsBootstrapping(true);
       setSyncState('syncing');
-
-      const pingRes = await apiPing(check.normalized);
-      if (!pingRes.ok) {
-        setIsBootstrapping(false);
-        setSyncState(cloudConnectedRef.current ? 'error' : 'local');
-        return {
-          ok: false,
-          error: pingRes.error || 'Tidak dapat menghubungi URL Google Apps Script tersebut.',
-        };
-      }
-
-      const saved = saveScriptUrlLocal(check.normalized);
-      if (!saved.ok) {
-        setIsBootstrapping(false);
-        setSyncState(cloudConnectedRef.current ? 'error' : 'local');
-        return { ok: false, error: saved.error };
-      }
-
-      setScriptUrl(saved.normalized);
-      setHasCustomUrl(true);
-      cloudConnectedRef.current = true;
-
-      if (pingRes.data) {
-        setSpreadsheet(pingRes.data);
-      }
-
-      const bootRes = await apiGetBootstrap(saved.normalized);
+      const bootRes = await oauthGetBootstrap({ userEmail: result.user.email });
       setIsBootstrapping(false);
 
       if (bootRes.ok && bootRes.data) {
         setSpreadsheet(bootRes.data.spreadsheet);
         mergeBootstrapData(bootRes.data.sheets);
+        const syncedTs = nowISO();
+        setLastSyncedAt(syncedTs);
+        try {
+          localStorage.setItem(META_LAST_SYNCED_KEY, syncedTs);
+        } catch {
+          // Abaikan
+        }
+        localStorage.setItem(META_STARTED_KEY, 'true');
+        setHasStarted(true);
+        setSyncState(queueRef.current.length > 0 ? 'idle' : 'synced');
+        setSyncMessage('Tersimpan di Drive');
 
         const remoteProfil = bootRes.data.sheets.Profil;
         const remoteEmpty = !Array.isArray(remoteProfil) || remoteProfil.length === 0;
         const localOps = buildAllSaveOps(dbRef.current);
         if (remoteEmpty && localOps.length > 0) {
-          queueRef.current = localOps;
-          setQueue(localOps);
-          await syncNow(true);
+          askConfirm({
+            title: 'Simpan data lokal ke Google Drive baru?',
+            message: `Ditemukan ${localOps.length} data tersimpan di perangkat ini. Kirimkan data tersebut ke spreadsheet "Database JurnalE" di Google Drive Anda?`,
+            confirmLabel: 'Ya, Simpan ke Drive',
+            onConfirm: () => {
+              queueRef.current = localOps;
+              setQueue(localOps);
+              void executeOAuthSyncConfirmed(localOps, false);
+            },
+          });
+        } else if (bootRes.message) {
+          toast(bootRes.message, 'info');
         } else {
-          setSyncState('synced');
+          toast(`Terhubung sebagai ${result.user.email}`);
         }
-
-        toast('Berhasil terhubung ke Google Drive Anda.');
         return { ok: true };
       }
 
-      setSyncState('synced');
-      toast('URL Drive tersimpan dan merespon normal.');
-      return { ok: true };
-    },
-    [buildAllSaveOps, mergeBootstrapData, syncNow, toast]
-  );
+      if (bootRes.unauthorized) {
+        setHasGoogleToken(false);
+        setNeedsAuth(true);
+      }
+      setSyncState('error');
+      const errMsg = bootRes.error || 'Gagal mengakses Google Drive & Google Sheets.';
+      setAuthNotice(errMsg);
+      toast(errMsg, 'error');
+      return { ok: false, error: errMsg };
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Login Google dibatalkan atau pop-up diblokir. Izinkan pop-up lalu coba lagi.';
+      setAuthNotice(msg);
+      toast(msg, 'error');
+      return { ok: false, error: msg };
+    } finally {
+      setIsLoggingInGoogle(false);
+      setIsBootstrapping(false);
+    }
+  }, [askConfirm, buildAllSaveOps, executeOAuthSyncConfirmed, mergeBootstrapData, toast]);
 
-  const disconnectDriveUrl = useCallback(() => {
-    clearScriptUrlLocal();
+  const disconnectGoogleAccount = useCallback(async () => {
+    if (autoSyncTimerRef.current !== null) {
+      window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
+    try {
+      await googleLogout();
+    } catch {
+      // Abaikan error signOut
+    }
+    clearOAuthDriveMetadata();
     localStorage.removeItem(META_SHEET_INFO_KEY);
+    localStorage.removeItem(META_LAST_SYNCED_KEY);
     setSpreadsheet(null);
-    const fallbackUrl = getScriptUrl();
-    setScriptUrl(fallbackUrl);
-    setHasCustomUrl(false);
-    cloudConnectedRef.current = fallbackUrl.length > 0;
-    setSyncState(fallbackUrl.length > 0 ? 'idle' : 'local');
-    toast('Koneksi URL Google Drive diputuskan. Data lokal tetap aman di perangkat.', 'info');
+    setLastSyncedAt(null);
+    setGoogleUser(null);
+    setHasGoogleToken(false);
+    setNeedsAuth(false);
+    setAuthNotice(null);
+    setAllowOfflineBypass(false);
+    authModeRef.current = 'local';
+    setAuthMode('local');
+    cloudConnectedRef.current = false;
+    setSyncState('local');
+    toast('Koneksi akun Google diputuskan. Data lokal tetap aman di perangkat.', 'info');
   }, [toast]);
 
   const startAppWithGoogle = useCallback(async (): Promise<boolean> => {
-    if (!cloudConnectedRef.current) {
-      localStorage.setItem(META_STARTED_KEY, 'true');
-      setHasStarted(true);
-      setSyncState('local');
-      return true;
-    }
-
-    setIsBootstrapping(true);
-    setSyncState('syncing');
-    const res = await apiGetBootstrap();
-    setIsBootstrapping(false);
-
-    if (res.ok && res.data) {
-      setSpreadsheet(res.data.spreadsheet);
-      mergeBootstrapData(res.data.sheets);
-      localStorage.setItem(META_STARTED_KEY, 'true');
-      setHasStarted(true);
-      setSyncState('synced');
-      if (res.data.spreadsheet.recreated && res.message) {
-        toast(res.message, 'info');
-      } else {
-        toast('Terhubung ke Google Drive Anda.');
-      }
-      return true;
-    }
-
-    setSyncState('error');
-    toast(res.error || 'Gagal terhubung ke Google Drive.', 'error');
-    return false;
-  }, [mergeBootstrapData, toast]);
+    authModeRef.current = 'local';
+    setAuthMode('local');
+    cloudConnectedRef.current = false;
+    setNeedsAuth(false);
+    localStorage.setItem(META_STARTED_KEY, 'true');
+    setHasStarted(true);
+    setSyncState('local');
+    return true;
+  }, []);
 
   const exportBackupJson = useCallback(() => {
     if (!isPro) {
@@ -981,7 +1216,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Struktur cadangan JurnalE tidak ditemukan di dalam file.' };
       }
       setDb(next);
-      // Masukkan semua record ke antrean sinkronisasi bila terhubung ke Apps Script
+      // Masukkan semua record ke antrean sinkronisasi bila terhubung ke Google Drive
       if (cloudConnectedRef.current) {
         enqueueOp(buildAllSaveOps(next));
       }
@@ -992,35 +1227,85 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logoutAndClearDevice = useCallback(() => {
+    if (autoSyncTimerRef.current !== null) {
+      window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
+    void googleLogout().catch(() => undefined);
+    clearOAuthDriveMetadata();
+    localStorage.removeItem(META_AUTH_MODE_KEY);
     localStorage.removeItem(APP_META.storageKey);
     localStorage.removeItem(APP_META.queueKey);
     localStorage.removeItem(META_STARTED_KEY);
     localStorage.removeItem(META_SHEET_INFO_KEY);
+    localStorage.removeItem(META_LAST_SYNCED_KEY);
     clearCachedLicenseSession();
     void idbDelete(APP_META.storageKey);
     void idbDelete(APP_META.queueKey);
     queueRef.current = [];
     setQueue([]);
     setSpreadsheet(null);
+    setLastSyncedAt(null);
     setDb(createEmptyDatabase());
     setHasStarted(false);
+    setGoogleUser(null);
+    setHasGoogleToken(false);
+    setNeedsAuth(false);
+    setAuthNotice(null);
+    setAllowOfflineBypass(false);
+    authModeRef.current = 'local';
+    setAuthMode('local');
     setLicenseSession(null);
     setDowngradeNotice(null);
-    setSyncState(cloudConnectedRef.current ? 'idle' : 'local');
-    toast('Cache lokal, sesi lisensi, dan antrean di perangkat ini telah dihapus.', 'info');
+    setIsAdmin(false);
+    setSyncState('local');
+    toast('Sesi akun, cache lokal, lisensi, dan antrean di perangkat ini telah dihapus.', 'info');
   }, [toast]);
+
+  const persistLicenseToDrive = useCallback(
+    (token: string, email: string) => {
+      const ts = nowISO();
+      saveMany(
+        'Pengaturan',
+        [
+          { kunci: DRIVE_LICENSE_TOKEN_KEY, nilai: token, updated_at: ts },
+          { kunci: DRIVE_LICENSE_EMAIL_KEY, nilai: email, updated_at: ts },
+        ],
+        true
+      );
+    },
+    [saveMany]
+  );
 
   const clearLocalLicense = useCallback(() => {
     clearCachedLicenseSession();
     setLicenseSession(null);
     setDowngradeNotice(null);
+    persistLicenseToDrive('', '');
     toast('Lisensi Pro dilepas dari perangkat ini. Aplikasi beralih ke Paket Gratis.', 'info');
-  }, [toast]);
+  }, [persistLicenseToDrive, toast]);
 
   const activateLicense = useCallback(
     async (email: string, code: string): Promise<{ ok: boolean; error?: string }> => {
       setIsVerifyingLicense(true);
       try {
+        try {
+          const cloudRes = await redeemCodeInFirestore(email, code);
+          if (cloudRes.foundInFirestore) {
+            if (!cloudRes.ok || !cloudRes.session) {
+              return { ok: false, error: cloudRes.error || 'Kode lisensi tidak dapat digunakan.' };
+            }
+            saveCachedLicenseSession(cloudRes.session);
+            recordDailyLicenseCheckMs();
+            setLicenseSession(cloudRes.session);
+            setDowngradeNotice(null);
+            toast('Lisensi Pro JurnalE berhasil diaktifkan!');
+            return { ok: true };
+          }
+        } catch (err) {
+          return { ok: false, error: parseFirestoreErrorMessage(err) };
+        }
+
         const res = await activateLicenseApi(email, code);
         if (!res.ok || !res.session) {
           return { ok: false, error: res.error || 'Kode lisensi tidak dapat digunakan.' };
@@ -1029,29 +1314,89 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         recordDailyLicenseCheckMs();
         setLicenseSession(res.session);
         setDowngradeNotice(null);
+        persistLicenseToDrive(res.session.token, res.session.email);
         toast('Lisensi Pro JurnalE berhasil diaktifkan!');
         return { ok: true };
       } finally {
         setIsVerifyingLicense(false);
       }
     },
-    [toast]
+    [persistLicenseToDrive, toast]
   );
 
   const refreshLicense = useCallback(
     async (silent = false): Promise<{ ok: boolean; error?: string }> => {
-      if (!licenseSession) {
-        return { ok: false, error: 'Anda sedang menggunakan Paket Gratis.' };
-      }
-
       setIsVerifyingLicense(true);
       try {
+        if (googleUser?.uid && googleUser.emailVerified) {
+          try {
+            const lookup = await fetchCloudLicenseForCurrentUser();
+            if (lookup.active && lookup.session) {
+              saveCachedLicenseSession(lookup.session);
+              recordDailyLicenseCheckMs();
+              setLicenseSession(lookup.session);
+              setDowngradeNotice(null);
+              if (!silent) toast('Status Pro aktif melalui akun Google Anda.');
+              return { ok: true };
+            }
+            if (lookup.found && !lookup.active) {
+              clearCachedLicenseSession();
+              setLicenseSession(null);
+              const noticeStatus = lookup.status === 'expired' ? 'expired' : 'revoked';
+              const noticeMsg =
+                lookup.status === 'expired'
+                  ? 'Masa aktif lisensi Pro telah berakhir. Aplikasi kembali ke Paket Gratis dan seluruh data Anda tetap aman.'
+                  : 'Lisensi Pro untuk akun ini telah dicabut oleh admin. Aplikasi kembali ke Paket Gratis dan data Anda tetap aman.';
+              setDowngradeNotice({ status: noticeStatus, message: noticeMsg });
+              if (!silent) toast(noticeMsg, 'info');
+              return { ok: false, error: noticeMsg };
+            }
+            if (!lookup.found && licenseSession?.source === 'cloud') {
+              clearCachedLicenseSession();
+              setLicenseSession(null);
+              if (!silent) toast('Lisensi Pro akun Google ini belum aktif.', 'info');
+              return { ok: false, error: 'Belum ditemukan lisensi Pro aktif.' };
+            }
+          } catch (err) {
+            const msg = parseFirestoreErrorMessage(err);
+            if (!silent) toast(msg, 'info');
+            return { ok: false, error: msg };
+          }
+        }
+
+        if (!licenseSession) {
+          if (!silent) {
+            toast(
+              googleUser?.email
+                ? 'Belum ada aktivasi Pro langsung untuk email Google Anda.'
+                : 'Masuk dengan Google atau masukkan kode lisensi Pro terlebih dahulu.',
+              'info'
+            );
+          }
+          return { ok: false, error: 'Anda sedang menggunakan Paket Gratis.' };
+        }
+
+        if (licenseSession.source === 'cloud') {
+          if (!silent) {
+            toast(
+              isOnline
+                ? 'Silakan masuk kembali dengan Google untuk menyinkronkan status Pro.'
+                : 'Perangkat sedang offline. Status Pro tetap aktif selama masa tenggang 7 hari.',
+              'info'
+            );
+          }
+          return { ok: false, error: 'Perlu sesi Google aktif untuk menyegarkan lisensi cloud.' };
+        }
+
         const res = await verifyLicenseApi(licenseSession);
         if (res.ok && res.session) {
           saveCachedLicenseSession(res.session);
           recordDailyLicenseCheckMs();
           setLicenseSession(res.session);
           setDowngradeNotice(null);
+          if (res.session.token !== licenseSession.token) {
+            persistLicenseToDrive(res.session.token, res.session.email);
+          }
           if (!silent) toast('Status Pro aktif dan terverifikasi.');
           return { ok: true };
         }
@@ -1070,6 +1415,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // Data guru TIDAK dihapus, hanya kembali ke Paket Gratis secara otomatis.
         clearCachedLicenseSession();
         setLicenseSession(null);
+        persistLicenseToDrive('', '');
         const noticeStatus = res.status === 'expired' ? 'expired' : 'revoked';
         const noticeMsg =
           res.error ||
@@ -1081,8 +1427,113 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setIsVerifyingLicense(false);
       }
     },
-    [licenseSession, toast]
+    [googleUser?.email, googleUser?.emailVerified, googleUser?.uid, isOnline, licenseSession, persistLicenseToDrive, toast]
   );
+
+  // Sinkronisasi otomatis lisensi langsung (by Google email) & status admin dari Firestore
+  const syncedCloudKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!googleUser?.uid || !googleUser.emailVerified) {
+      setIsAdmin(false);
+      syncedCloudKeyRef.current = '';
+      return;
+    }
+    if (!isOnline) return;
+
+    const syncKey = `${googleUser.uid}:${googleUser.email}`;
+    if (syncedCloudKeyRef.current === syncKey) return;
+    syncedCloudKeyRef.current = syncKey;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const adminFlag = await checkIsAdminUser(googleUser.uid, googleUser.email);
+        if (!cancelled) setIsAdmin(adminFlag);
+      } catch {
+        if (!cancelled) setIsAdmin(false);
+      }
+
+      try {
+        const lookup = await fetchCloudLicenseForCurrentUser();
+        if (cancelled) return;
+        if (lookup.active && lookup.session) {
+          const hadNoSession = !licenseSession;
+          saveCachedLicenseSession(lookup.session);
+          recordDailyLicenseCheckMs();
+          setLicenseSession(lookup.session);
+          setDowngradeNotice(null);
+          if (hadNoSession) {
+            toast('Lisensi Pro Anda aktif otomatis melalui akun Google!');
+          }
+        } else if (lookup.found && !lookup.active && licenseSession?.source === 'cloud') {
+          clearCachedLicenseSession();
+          setLicenseSession(null);
+          setDowngradeNotice({
+            status: lookup.status === 'expired' ? 'expired' : 'revoked',
+            message:
+              lookup.status === 'expired'
+                ? 'Masa aktif lisensi Pro telah berakhir. Aplikasi kembali ke Paket Gratis dan data Anda tetap aman.'
+                : 'Lisensi Pro telah dicabut oleh admin. Aplikasi kembali ke Paket Gratis dan data Anda tetap aman.',
+          });
+        }
+      } catch {
+        // Biarkan sesi offline grace tetap berlaku jika gagal jaringan
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [googleUser?.email, googleUser?.emailVerified, googleUser?.uid, isOnline, licenseSession, toast]);
+
+  // Deteksi & pulihkan otomatis lisensi Pro dari sheet Pengaturan di Google Drive saat ganti HP/browser
+  const restoredDriveTokenRef = useRef<string>('');
+  useEffect(() => {
+    if (!isStorageReady || licenseSession || downgradeNotice) return;
+    const driveToken =
+      db.Pengaturan.find((p) => p.kunci === DRIVE_LICENSE_TOKEN_KEY)?.nilai?.trim() || '';
+    if (!driveToken || restoredDriveTokenRef.current === driveToken) return;
+
+    const driveSession = buildSessionFromToken(driveToken);
+    if (!driveSession) return;
+
+    if (driveSession.expires_at) {
+      const expMs = Date.parse(driveSession.expires_at);
+      if (!Number.isNaN(expMs) && Date.now() > expMs) return;
+    }
+
+    restoredDriveTokenRef.current = driveToken;
+    const tokenExpMs = Date.parse(driveSession.token_exp);
+    const withinGrace = !Number.isNaN(tokenExpMs) && tokenExpMs > Date.now();
+
+    if (withinGrace) {
+      saveCachedLicenseSession(driveSession);
+      setLicenseSession(driveSession);
+      toast('Lisensi Pro otomatis dipulihkan dari Google Drive Anda.', 'info');
+      return;
+    }
+
+    if (isOnline) {
+      void (async () => {
+        setIsVerifyingLicense(true);
+        try {
+          const res = await verifyLicenseApi(driveSession);
+          if (res.ok && res.session) {
+            saveCachedLicenseSession(res.session);
+            recordDailyLicenseCheckMs();
+            setLicenseSession(res.session);
+            setDowngradeNotice(null);
+            persistLicenseToDrive(res.session.token, res.session.email);
+            toast('Lisensi Pro otomatis dipulihkan dari Google Drive Anda.');
+          } else if (!res.networkError) {
+            persistLicenseToDrive('', '');
+          }
+        } finally {
+          setIsVerifyingLicense(false);
+        }
+      })();
+    }
+  }, [db.Pengaturan, downgradeNotice, isOnline, isStorageReady, licenseSession, persistLicenseToDrive, toast]);
 
   // Periksa ulang status lisensi saat aplikasi dibuka (jika online) maksimal 1 kali sehari
   const lastBgVerifyAttemptRef = useRef<number>(0);
@@ -1406,6 +1857,58 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [db.Jadwal, db.Kelas, db.Pengingat, fireAlarm]);
 
+  const pullFromDrive = useCallback(async () => {
+    if (authModeRef.current !== 'oauth') {
+      toast('Masuk dengan Google terlebih dahulu untuk menarik data dari Drive.', 'info');
+      return;
+    }
+    if (!getAccessToken()) {
+      setHasGoogleToken(false);
+      setNeedsAuth(true);
+      toast('Silakan masuk kembali dengan Google terlebih dahulu.', 'info');
+      return;
+    }
+    if (!navigator.onLine) {
+      toast('Perangkat sedang offline. Sambungkan internet untuk menarik data dari Drive.', 'info');
+      return;
+    }
+    if (isSyncingRef.current) return;
+
+    isSyncingRef.current = true;
+    setSyncState('syncing');
+    setSyncMessage('Mengambil data dari Drive...');
+    try {
+      const boot = await oauthGetBootstrap({ userEmail: googleUser?.email });
+      if (boot.unauthorized) {
+        setHasGoogleToken(false);
+        setNeedsAuth(true);
+        setSyncState('error');
+        setAuthNotice(boot.error || 'Sesi Google berakhir. Silakan masuk kembali.');
+        toast('Sesi Google berakhir. Silakan masuk kembali.', 'error');
+        return;
+      }
+      if (boot.ok && boot.data) {
+        setSpreadsheet(boot.data.spreadsheet);
+        mergeBootstrapData(boot.data.sheets);
+        const syncedTs = nowISO();
+        setLastSyncedAt(syncedTs);
+        try {
+          localStorage.setItem(META_LAST_SYNCED_KEY, syncedTs);
+        } catch {
+          // Abaikan
+        }
+        setSyncState(queueRef.current.length > 0 ? 'idle' : 'synced');
+        setSyncMessage('Tersimpan di Drive');
+        toast('Data terbaru berhasil ditarik dan digabungkan dari Google Drive.');
+      } else {
+        setSyncState('error');
+        toast(boot.error || 'Gagal menarik data dari Google Drive.', 'error');
+      }
+    } finally {
+      isSyncingRef.current = false;
+    }
+  }, [googleUser?.email, mergeBootstrapData, toast]);
+
   return (
     <StoreContext.Provider
       value={{
@@ -1415,12 +1918,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         spreadsheet,
         syncState,
         syncMessage,
+        lastSyncedAt,
         pendingCount: queue.length,
         isOnline,
         cloudConnected,
-        scriptUrl,
-        hasCustomUrl,
-        isEnvScriptUrl,
+        authMode,
+        isCheckingAuth,
+        needsAuth,
+        googleUser,
+        hasGoogleToken,
+        isLoggingInGoogle,
+        authNotice,
+        allowOfflineBypass,
+        setAllowOfflineBypass,
         hasStarted,
         isStorageReady,
         storageBackend,
@@ -1445,16 +1955,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateProfile,
         setTheme,
         setColorMode,
+        signInWithGoogle,
+        disconnectGoogleAccount,
         startAppWithGoogle,
-        connectDriveUrl,
-        disconnectDriveUrl,
         pushAllLocalToDrive,
+        pullFromDrive,
         syncNow,
         exportBackupJson,
         restoreBackupJson,
         logoutAndClearDevice,
         licenseState,
         isPro,
+        isAdmin,
         isVerifyingLicense,
         activateLicense,
         refreshLicense,

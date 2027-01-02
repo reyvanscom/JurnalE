@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Archive, ArrowUpRight, GraduationCap, Lock } from 'lucide-react';
+import { AlertTriangle, Archive, ArrowUpRight, Database, GraduationCap, Lock } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Kelas, Siswa } from '../../types';
 import { nowISO } from '../../utils/date';
@@ -95,6 +95,29 @@ export function TutupBukuPanel() {
     }
     return counts;
   }, [db.Siswa]);
+
+  const capacityStats = useMemo(() => {
+    const absensi = db.Absensi.length;
+    const nilai = db.Nilai.length;
+    const jurnal = db.Jurnal.length;
+    const siswa = db.Siswa.length;
+    const waliEkstra =
+      db.CatatanWali.length +
+      db.KunjunganOrangTua.length +
+      db.CatatanRapor.length +
+      db.AbsensiEkstra.length;
+    const total = absensi + nilai + jurnal + siswa + waliEkstra;
+    return { absensi, nilai, jurnal, siswa, waliEkstra, total };
+  }, [
+    db.Absensi.length,
+    db.Nilai.length,
+    db.Jurnal.length,
+    db.Siswa.length,
+    db.CatatanWali.length,
+    db.KunjunganOrangTua.length,
+    db.CatatanRapor.length,
+    db.AbsensiEkstra.length,
+  ]);
 
   const getMapping = (k: Kelas): ClassMappingState =>
     mappings[k.id] || suggestPromotion(k.nama_kelas);
@@ -256,6 +279,8 @@ export function TutupBukuPanel() {
     });
   };
 
+  const isHeavyDataset = capacityStats.total >= 4000;
+
   return (
     <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -287,6 +312,40 @@ export function TutupBukuPanel() {
             <span>{openWizard ? 'Tutup Wizard' : 'Mulai Tutup Buku'}</span>
           </button>
         </div>
+      </div>
+
+      <div
+        className={`rounded-xl border px-4 py-3 text-xs space-y-1.5 ${
+          isHeavyDataset
+            ? 'border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+            : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+            {isHeavyDataset ? (
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            ) : (
+              <Database className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+            )}
+            <span>Kapasitas Data Operasional</span>
+          </div>
+          <span className="font-semibold tabular-nums">
+            Total {capacityStats.total.toLocaleString('id-ID')} baris
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-[11px] opacity-90">
+          <span>Siswa: {capacityStats.siswa.toLocaleString('id-ID')}</span>
+          <span>Absensi: {capacityStats.absensi.toLocaleString('id-ID')}</span>
+          <span>Nilai: {capacityStats.nilai.toLocaleString('id-ID')}</span>
+          <span>Jurnal: {capacityStats.jurnal.toLocaleString('id-ID')}</span>
+          <span>Wali & Ekstra: {capacityStats.waliEkstra.toLocaleString('id-ID')}</span>
+        </div>
+        {isHeavyDataset && (
+          <p className="text-[11px] leading-relaxed">
+            Jumlah baris data sudah cukup besar. Unduh Arsip JSON dan bersihkan data tahun ajaran lama melalui Tutup Buku agar sinkronisasi Google Sheets tetap cepat.
+          </p>
+        )}
       </div>
 
       {openWizard && (

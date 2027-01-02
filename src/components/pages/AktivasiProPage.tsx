@@ -7,7 +7,9 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogIn,
   LogOut,
+  MailCheck,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
@@ -39,15 +41,19 @@ export function AktivasiProPage() {
     licenseState,
     isPro,
     isVerifyingLicense,
+    isLoggingInGoogle,
     spreadsheet,
+    googleUser,
     activateLicense,
     refreshLicense,
     clearLocalLicense,
+    signInWithGoogle,
     askConfirm,
   } = useStore();
 
+  const verifiedGoogleEmail = googleUser?.email || '';
   const [email, setEmail] = useState(
-    () => licenseState.session?.email || spreadsheet?.userEmail || ''
+    () => verifiedGoogleEmail || licenseState.session?.email || spreadsheet?.userEmail || ''
   );
   const [code, setCode] = useState('');
   const [showChangeForm, setShowChangeForm] = useState(false);
@@ -56,11 +62,11 @@ export function AktivasiProPage() {
   );
 
   useEffect(() => {
-    const bound = licenseState.session?.email || spreadsheet?.userEmail;
-    if (bound && !email) {
+    const bound = verifiedGoogleEmail || licenseState.session?.email || spreadsheet?.userEmail;
+    if (bound && (verifiedGoogleEmail ? email !== bound : !email)) {
       setEmail(bound);
     }
-  }, [licenseState.session?.email, spreadsheet?.userEmail, email]);
+  }, [verifiedGoogleEmail, licenseState.session?.email, spreadsheet?.userEmail, email]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,36 +126,62 @@ export function AktivasiProPage() {
             </div>
           </div>
 
-          {isPro && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isPro ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isVerifyingLicense}
+                  onClick={() => void refreshLicense(false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isVerifyingLicense ? 'animate-spin' : ''}`} />
+                  <span>Periksa Status</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    askConfirm({
+                      title: 'Lepas lisensi Pro di perangkat ini?',
+                      message:
+                        'Aplikasi di perangkat ini akan kembali ke Paket Gratis. Data mengajar di perangkat dan Google Drive Anda tidak dihapus.',
+                      confirmLabel: 'Kembali ke Gratis',
+                      destructive: true,
+                      onConfirm: clearLocalLicense,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 min-h-[40px] cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Lepas Lisensi</span>
+                </button>
+              </>
+            ) : verifiedGoogleEmail ? (
               <button
                 type="button"
                 disabled={isVerifyingLicense}
                 onClick={() => void refreshLicense(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 min-h-[40px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isVerifyingLicense ? 'animate-spin' : ''}`} />
-                <span>Periksa Status</span>
+                <span>Cek Aktivasi Email</span>
               </button>
+            ) : (
               <button
                 type="button"
-                onClick={() =>
-                  askConfirm({
-                    title: 'Lepas lisensi Pro di perangkat ini?',
-                    message:
-                      'Aplikasi di perangkat ini akan kembali ke Paket Gratis. Data mengajar di perangkat dan Google Drive Anda tidak dihapus.',
-                    confirmLabel: 'Kembali ke Gratis',
-                    destructive: true,
-                    onConfirm: clearLocalLicense,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 min-h-[40px] cursor-pointer whitespace-nowrap"
+                disabled={isLoggingInGoogle}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Lepas Lisensi</span>
+                {isLoggingInGoogle ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogIn className="w-3.5 h-3.5" />
+                )}
+                <span>Masuk dengan Google</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {licenseState.noticeMessage && (
@@ -163,39 +195,56 @@ export function AktivasiProPage() {
         )}
 
         {isPro && session ? (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm">
-            <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                Akun Google Terikat
-              </span>
-              <strong className="text-slate-900 dark:text-slate-100 break-all">{session.email}</strong>
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm">
+              <div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                  Akun Google Terikat
+                </span>
+                <strong className="text-slate-900 dark:text-slate-100 break-all">{session.email}</strong>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                  Tanggal Berakhir
+                </span>
+                <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
+                  {formatLicenseDateId(session.expires_at)}
+                </strong>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                  Status & Metode
+                </span>
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {licenseState.status === 'pro_offline_grace'
+                    ? `Aktif Offline (sisa ${licenseState.graceDaysLeft} hari)`
+                    : session.activationType === 'direct'
+                      ? 'Aktif (Aktivasi Langsung)'
+                      : 'Aktif & Terverifikasi'}
+                </strong>
+              </div>
             </div>
-            <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                Tanggal Berakhir
-              </span>
-              <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
-                {formatLicenseDateId(session.expires_at)}
-              </strong>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                Status Koneksi
-              </span>
-              <strong className="text-slate-900 dark:text-slate-100">
-                {licenseState.status === 'pro_offline_grace'
-                  ? `Aktif Offline (sisa ${licenseState.graceDaysLeft} hari)`
-                  : 'Aktif & Terverifikasi'}
-              </strong>
-            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Status Pro terikat pada akun Google Anda, sehingga saat masuk di HP atau browser
+              lain fitur Pro langsung terbuka tanpa perlu memasukkan kode ulang.
+            </p>
           </div>
         ) : (
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            Saat ini Anda memakai versi <strong>Gratis Terbatas</strong>. Anda tetap bisa
-            mengelola hingga {FREE_MAX_CLASSES} kelas, {FREE_MAX_STUDENTS_PER_CLASS} siswa per
-            kelas, mencatat absensi, mengisi jurnal mengajar, dan melihat rekap di layar. Aktifkan
-            kode lisensi Pro di bawah untuk membuka semua fitur tanpa batas.
-          </p>
+          <div className="space-y-2.5">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              Saat ini Anda memakai versi <strong>Gratis Terbatas</strong>. Anda tetap bisa
+              mengelola hingga {FREE_MAX_CLASSES} kelas, {FREE_MAX_STUDENTS_PER_CLASS} siswa per
+              kelas, mencatat absensi, mengisi jurnal mengajar, dan melihat rekap di layar.
+            </p>
+            <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex items-start gap-2.5 text-xs text-sky-900 dark:text-sky-200">
+              <MailCheck className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+              <span>
+                <strong>Aktivasi Langsung:</strong> Jika penjual sudah mengaktifkan email Google
+                Anda secara langsung, Anda cukup masuk dengan Google lalu klik{' '}
+                <strong>Cek Aktivasi Email</strong> tanpa perlu memasukkan kode lisensi.
+              </span>
+            </div>
+          </div>
         )}
       </section>
 
@@ -248,17 +297,25 @@ export function AktivasiProPage() {
                   id="aktivasi-email"
                   type="email"
                   required
-                  value={email}
+                  readOnly={Boolean(verifiedGoogleEmail)}
+                  value={verifiedGoogleEmail || email}
                   onChange={(e) => {
+                    if (verifiedGoogleEmail) return;
                     setEmail(e.target.value);
                     if (feedback) setFeedback(null);
                   }}
                   placeholder="nama.guru@gmail.com"
-                  className={inputCls}
+                  className={`${inputCls} ${
+                    verifiedGoogleEmail
+                      ? 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 cursor-not-allowed'
+                      : ''
+                  }`}
                   autoComplete="email"
                 />
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Satu kode lisensi hanya terikat pada satu alamat email Google.
+                  {verifiedGoogleEmail
+                    ? 'Email terverifikasi otomatis dari akun Google yang sedang login.'
+                    : 'Satu kode lisensi hanya terikat pada satu alamat email Google.'}
                 </p>
               </div>
 

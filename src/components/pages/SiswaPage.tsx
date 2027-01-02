@@ -1,12 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
   CheckSquare,
   ClipboardPaste,
   Download,
   Edit3,
+  Eye,
   FolderPlus,
   Lock,
+  MapPin,
+  MessageCircle,
+  Phone,
   Plus,
   Search,
   Trash2,
@@ -16,14 +21,20 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Gender, Kelas, Siswa, StudentStatus } from '../../types';
-import { nowISO } from '../../utils/date';
+import { formatDateId, nowISO } from '../../utils/date';
 import {
   canAddNewClass,
   canAddStudentsToClass,
   FREE_MAX_CLASSES,
   FREE_MAX_STUDENTS_PER_CLASS,
 } from '../../utils/license';
-import { cleanText, generateId, neutralizeFormula } from '../../utils/security';
+import {
+  buildWhatsAppUrl,
+  cleanText,
+  generateId,
+  isSafeHttpUrl,
+  neutralizeFormula,
+} from '../../utils/security';
 import { KelolaKelasModal } from '../siswa/KelolaKelasModal';
 import { EmptyState, inputCls, labelCls, Modal, SectionHeader } from '../ui/FeedbackOverlays';
 
@@ -162,6 +173,7 @@ export function SiswaPage({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Siswa | null>(null);
+  const [detailSiswa, setDetailSiswa] = useState<Siswa | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
   const [importHasKelasCol, setImportHasKelasCol] = useState(false);
@@ -1046,8 +1058,12 @@ export function SiswaPage({
                     onChange={() => toggleSelectId(s.id)}
                     className="w-4 h-4 rounded accent-[var(--accent)] shrink-0 cursor-pointer"
                   />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  <button
+                    type="button"
+                    onClick={() => setDetailSiswa(s)}
+                    className="text-left min-w-0 flex-1 cursor-pointer group"
+                  >
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:accent-text truncate transition-colors">
                       {s.nama}
                     </div>
                     <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap gap-x-1.5">
@@ -1081,9 +1097,18 @@ export function SiswaPage({
                         </>
                       )}
                     </div>
-                  </div>
+                  </button>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDetailSiswa(s)}
+                    className="min-w-[42px] min-h-[42px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    aria-label={`Detail ${s.nama}`}
+                    title="Lihat ringkasan siswa"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEdit(s)}
@@ -1457,6 +1482,180 @@ export function SiswaPage({
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal Detail Profil Siswa */}
+      <Modal
+        open={Boolean(detailSiswa)}
+        title={detailSiswa?.nama || 'Profil Siswa'}
+        subtitle={
+          detailSiswa
+            ? `${
+                db.Kelas.find((k) => k.id === detailSiswa.kelas_id)?.nama_kelas ||
+                'Belum punya kelas'
+              } · ${detailSiswa.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'} · Status ${
+                detailSiswa.status || 'Aktif'
+              }`
+            : undefined
+        }
+        onClose={() => setDetailSiswa(null)}
+        maxWidth="max-w-lg"
+      >
+        {detailSiswa && (() => {
+          const absList = db.Absensi.filter((a) => a.siswa_id === detailSiswa.id);
+          const hCount = absList.filter((a) => a.status === 'H').length;
+          const sCount = absList.filter((a) => a.status === 'S').length;
+          const iCount = absList.filter((a) => a.status === 'I').length;
+          const aCount = absList.filter((a) => a.status === 'A').length;
+          const totalAbs = hCount + sCount + iCount + aCount;
+          const pctHadir = totalAbs > 0 ? Math.round((hCount / totalAbs) * 100) : null;
+
+          const nilaiList = db.Nilai.filter(
+            (n) =>
+              n.siswa_id === detailSiswa.id &&
+              n.semester === settings.semester_aktif &&
+              n.tahun_ajaran === settings.tahun_ajaran_aktif
+          );
+          const avgNilai =
+            nilaiList.length > 0
+              ? Math.round(
+                  (nilaiList.reduce((acc, item) => acc + (Number(item.nilai) || 0), 0) /
+                    nilaiList.length) *
+                    10
+                ) / 10
+              : null;
+
+          const waliNotesCount = db.CatatanWali.filter(
+            (c) => c.siswa_id === detailSiswa.id
+          ).length;
+
+          const waGreeting = `Assalamu'alaikum / Selamat pagi Bapak/Ibu ${
+            detailSiswa.nama_orang_tua || 'Wali Murid'
+          }, saya guru dari ananda ${detailSiswa.nama}.`;
+          const waUrl = detailSiswa.no_hp_orang_tua
+            ? buildWhatsAppUrl(detailSiswa.no_hp_orang_tua, waGreeting)
+            : '';
+          const canOpenWa = Boolean(waUrl && isSafeHttpUrl(waUrl));
+
+          return (
+            <div className="space-y-4">
+              {/* Ringkasan Kehadiran & Nilai */}
+              <div className="grid grid-cols-2 gap-3 tabular-nums">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Kehadiran Tercatat
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-100">
+                    {pctHadir !== null ? `${pctHadir}%` : '-'}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    H {hCount} · S {sCount} · I {iCount} · A {aCount}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Rata² Nilai ({settings.semester_aktif})
+                  </div>
+                  <div
+                    className={`mt-1 text-xl font-bold ${
+                      avgNilai !== null && avgNilai < settings.kkm
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {avgNilai !== null ? avgNilai : '-'}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    {nilaiList.length} entri nilai · {waliNotesCount} catatan wali
+                  </div>
+                </div>
+              </div>
+
+              {/* Biodata & Orang Tua */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">NIS / NISN</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                    {detailSiswa.nis || '-'} / {detailSiswa.nisn || '-'}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Tanggal Lahir</span>
+                  </span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {detailSiswa.tanggal_lahir ? formatDateId(detailSiswa.tanggal_lahir) : '-'}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Orang Tua / Wali</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100 text-right">
+                    {detailSiswa.nama_orang_tua || '-'}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>No. HP / WA Orang Tua</span>
+                  </span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                    {detailSiswa.no_hp_orang_tua || '-'}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-start justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5 shrink-0">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Alamat</span>
+                  </span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100 text-right">
+                    {detailSiswa.alamat || '-'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {canOpenWa ? (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold min-h-[44px]"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Hubungi Orang Tua (WA)</span>
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Tambahkan nomor HP orang tua untuk mengaktifkan tombol WhatsApp.
+                  </span>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailSiswa;
+                      setDetailSiswa(null);
+                      openEdit(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit Biodata</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailSiswa(null)}
+                    className="accent-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium min-h-[44px] cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

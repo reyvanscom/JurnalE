@@ -1012,3 +1012,103 @@ export async function exportDenahVisualPdf(data: DenahVisualPdfPayload): Promise
 
   doc.save(`${data.filenameBase}.pdf`);
 }
+
+export interface MonthlyBundlePayload {
+  schoolName: string;
+  teacherName: string;
+  teacherNip?: string;
+  principalName?: string;
+  principalNip?: string;
+  periodLabel: string;
+  kelasName: string;
+  semester: 'Ganjil' | 'Genap';
+  tahunAjaran: string;
+  filenameBase: string;
+  summaryStats: {
+    totalStudents: number;
+    absensiCount: number;
+    jurnalCount: number;
+    nilaiCount: number;
+  };
+  absensi: { headers: string[]; rows: (string | number)[][] };
+  jurnal: { headers: string[]; rows: (string | number)[][] };
+  nilai: { headers: string[]; rows: (string | number)[][] };
+}
+
+/** Ekspor bundel Excel 4 sheet (Ringkasan, Absensi, Jurnal Mengajar, Daftar Nilai) dalam satu klik */
+export async function exportMonthlyBundleExcel(data: MonthlyBundlePayload): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+
+  const sanitizeCell = (cell: string | number) =>
+    typeof cell === 'number' ? cell : neutralizeFormula(String(cell ?? ''));
+
+  const buildSheet = (title: string, headers: string[], rows: (string | number)[][]) => {
+    const teacherNipLine = data.teacherNip ? ` (NIP. ${neutralizeFormula(data.teacherNip)})` : '';
+    const principalLine = data.principalName
+      ? `Kepala Sekolah: ${neutralizeFormula(data.principalName)}${
+          data.principalNip ? ` (NIP. ${neutralizeFormula(data.principalNip)})` : ''
+        }`
+      : '';
+    const aoa: (string | number)[][] = [
+      [neutralizeFormula(data.schoolName || 'Sekolah')],
+      [neutralizeFormula(title)],
+      [
+        `Guru: ${neutralizeFormula(data.teacherName || '-')}${teacherNipLine} | Periode: ${neutralizeFormula(data.periodLabel)}`,
+      ],
+      ...(principalLine ? [[principalLine]] : []),
+      [],
+      headers.map((h) => neutralizeFormula(h)),
+      ...rows.map((r) => r.map(sanitizeCell)),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = headers.map((h, ci) => {
+      let maxLen = h.length;
+      for (const r of rows) {
+        const len = String(r[ci] ?? '').length;
+        if (len > maxLen) maxLen = len;
+      }
+      return { wch: Math.min(Math.max(maxLen + 3, 12), 42) };
+    });
+    return ws;
+  };
+
+  const summaryAoa: (string | number)[][] = [
+    [neutralizeFormula(data.schoolName || 'Sekolah')],
+    ['BUNDEL LAPORAN ADMINISTRASI GURU'],
+    [`Kelas: ${neutralizeFormula(data.kelasName)} | Semester ${data.semester} · TA ${neutralizeFormula(data.tahunAjaran)}`],
+    [`Periode Absensi & Jurnal: ${neutralizeFormula(data.periodLabel)}`],
+    [],
+    ['Keterangan', 'Nilai / Jumlah'],
+    ['Nama Guru', neutralizeFormula(data.teacherName || '-')],
+    ['NIP Guru', neutralizeFormula(data.teacherNip || '-')],
+    ['Kepala Sekolah', neutralizeFormula(data.principalName || '-')],
+    ['NIP Kepala Sekolah', neutralizeFormula(data.principalNip || '-')],
+    ['Jumlah Siswa Aktif', data.summaryStats.totalStudents],
+    ['Catatan Absensi (Periode)', data.summaryStats.absensiCount],
+    ['Entri Jurnal Mengajar (Periode)', data.summaryStats.jurnalCount],
+    ['Entri Nilai (Semester)', data.summaryStats.nilaiCount],
+  ];
+  const summaryWs = XLSX.utils.aoa_to_sheet(summaryAoa);
+  summaryWs['!cols'] = [{ wch: 30 }, { wch: 42 }];
+  XLSX.utils.book_append_sheet(wb, summaryWs, 'Ringkasan');
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildSheet(`Rekap Absensi - ${data.kelasName}`, data.absensi.headers, data.absensi.rows),
+    'Absensi'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildSheet(`Jurnal Mengajar - ${data.kelasName}`, data.jurnal.headers, data.jurnal.rows),
+    'Jurnal Mengajar'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildSheet(`Daftar Nilai - ${data.kelasName}`, data.nilai.headers, data.nilai.rows),
+    'Daftar Nilai'
+  );
+
+  XLSX.writeFile(wb, `${data.filenameBase}.xlsx`);
+}
+

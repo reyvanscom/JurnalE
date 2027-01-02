@@ -361,6 +361,24 @@ export function NilaiPage() {
     });
   };
 
+  const handleGridKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    rowIdx: number,
+    colIdx: number
+  ) => {
+    if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const nextRow = e.key === 'ArrowUp' ? rowIdx - 1 : rowIdx + 1;
+    if (nextRow < 0 || nextRow >= students.length) return;
+    const nextInput = document.querySelector<HTMLInputElement>(
+      `input[data-grade-cell="${nextRow}-${colIdx}"]`
+    );
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.select();
+    }
+  };
+
   return (
     <div className="space-y-5">
       <SectionHeader
@@ -684,6 +702,10 @@ export function NilaiPage() {
               <strong className="text-slate-900 dark:text-slate-100">
                 {classAvg !== null ? classAvg : '-'}
               </strong>
+              {' · '}Tuntas KKM:{' '}
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {validFinals.filter((v) => v >= settings.kkm).length} siswa
+              </strong>
               {' · '}Di bawah KKM:{' '}
               <strong className="text-rose-600 dark:text-rose-400">
                 {validFinals.filter((v) => v < settings.kkm).length} siswa
@@ -699,7 +721,7 @@ export function NilaiPage() {
               </button>
             </span>
             <span className="text-slate-500 dark:text-slate-400">
-              Geser tabel ke kanan untuk melihat Rata² Tugas, Sikap &amp; Hasil Akhir
+              Tekan Enter / ↑↓ di laptop untuk pindah baris siswa lebih cepat
             </span>
           </div>
 
@@ -831,7 +853,7 @@ export function NilaiPage() {
                           </td>
 
                           {/* Kolom Tugas / PH / UTS / UAS / Sikap tambahan */}
-                          {columns.map((col) => {
+                          {columns.map((col, colIdx) => {
                             const rec = gradeLookup.get(`${s.id}::${col.key}`);
                             const val = rec !== undefined ? String(rec.nilai) : '';
                             const isLow = rec !== undefined && Number(rec.nilai) < settings.kkm;
@@ -843,6 +865,8 @@ export function NilaiPage() {
                                   max={100}
                                   step="0.5"
                                   value={val}
+                                  data-grade-cell={`${idx}-${colIdx}`}
+                                  onKeyDown={(e) => handleGridKeyDown(e, idx, colIdx)}
                                   onChange={(e) => handleScoreChange(s.id, col, e.target.value)}
                                   aria-label={`${s.nama} ${col.judul}`}
                                   className={`w-full rounded-lg border px-2.5 py-2 text-center text-sm font-medium min-h-[40px] ${
@@ -868,6 +892,8 @@ export function NilaiPage() {
                               max={100}
                               step="0.5"
                               value={sikapVal}
+                              data-grade-cell={`${idx}-${columns.length}`}
+                              onKeyDown={(e) => handleGridKeyDown(e, idx, columns.length)}
                               onChange={(e) => handleBuiltinSikapChange(s.id, e.target.value)}
                               aria-label={`${s.nama} Nilai Sikap`}
                               placeholder="0-100"

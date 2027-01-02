@@ -1,8 +1,6 @@
 import { useRef, useState } from 'react';
 import {
-  BookOpen,
   Check,
-  Cloud,
   CloudOff,
   Download,
   ExternalLink,
@@ -24,7 +22,6 @@ import {
 } from 'lucide-react';
 import { APP_META } from '../../config';
 import { useStore } from '../../context/StoreContext';
-import { apiUploadPhoto } from '../../services/api';
 import { THEME_OPTIONS, type ColorMode, type Gender, type Kelas } from '../../types';
 import { nowISO } from '../../utils/date';
 import {
@@ -40,10 +37,10 @@ import {
   isSafeImageDataUrl,
   isSafeJournalPhotoSrc,
 } from '../../utils/security';
-import { DriveSetupGuideModal } from '../drive/DriveSetupGuide';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { TutupBukuPanel } from '../settings/TutupBukuPanel';
 import { inputCls, labelCls, SectionHeader } from '../ui/FeedbackOverlays';
+import { GoogleSignInButton } from '../ui/GoogleSignInButton';
 import { TeacherAvatar } from '../ui/TeacherAvatar';
 
 export function PengaturanPage() {
@@ -53,11 +50,13 @@ export function PengaturanPage() {
     settings,
     spreadsheet,
     cloudConnected,
-    isOnline,
-    scriptUrl,
-    hasCustomUrl,
-    isEnvScriptUrl,
+    authMode,
+    needsAuth,
+    googleUser,
+    hasGoogleToken,
+    isLoggingInGoogle,
     syncState,
+    lastSyncedAt,
     pendingCount,
     storageBackend,
     theme,
@@ -68,9 +67,10 @@ export function PengaturanPage() {
     setSetting,
     saveRecord,
     deleteRecord,
-    connectDriveUrl,
-    disconnectDriveUrl,
+    signInWithGoogle,
+    disconnectGoogleAccount,
     pushAllLocalToDrive,
+    pullFromDrive,
     syncNow,
     exportBackupJson,
     restoreBackupJson,
@@ -84,11 +84,6 @@ export function PengaturanPage() {
     clearLocalLicense,
     openAktivasiPro,
   } = useStore();
-
-  const [driveUrlInput, setDriveUrlInput] = useState(scriptUrl || '');
-  const [driveUrlError, setDriveUrlError] = useState('');
-  const [isTestingDrive, setIsTestingDrive] = useState(false);
-  const [showDriveGuide, setShowDriveGuide] = useState(false);
 
   const [namaLengkap, setNamaLengkap] = useState(profile?.nama_lengkap || '');
   const [namaPanggilan, setNamaPanggilan] = useState(profile?.nama_panggilan || '');
@@ -247,7 +242,7 @@ export function PengaturanPage() {
 
     setIsUploadingProfilePhoto(true);
     try {
-      const processed = await new Promise<{ driveDataUrl: string; compactDataUrl: string }>(
+      const processed = await new Promise<{ compactDataUrl: string }>(
         (resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => {
@@ -257,20 +252,7 @@ export function PengaturanPage() {
               const sx = Math.max(0, Math.round((img.width - side) / 2));
               const sy = Math.max(0, Math.round((img.height - side) / 2));
 
-              // Versi berkualitas untuk folder Foto Profil di Google Drive
-              const driveDim = Math.min(480, side);
-              const driveCanvas = document.createElement('canvas');
-              driveCanvas.width = driveDim;
-              driveCanvas.height = driveDim;
-              const dCtx = driveCanvas.getContext('2d');
-              if (!dCtx) {
-                reject(new Error('Canvas tidak tersedia'));
-                return;
-              }
-              dCtx.drawImage(img, sx, sy, side, side, 0, 0, driveDim, driveDim);
-              const driveDataUrl = driveCanvas.toDataURL('image/jpeg', 0.85);
-
-              // Versi ringkas (<40 KB) sebagai fallback saat offline / Spreadsheet
+              // Versi ringkas (<40 KB) agar tersimpan aman dan ikut tersinkron di Spreadsheet
               const compactDim = Math.min(160, side);
               const compactCanvas = document.createElement('canvas');
               compactCanvas.width = compactDim;
@@ -289,7 +271,7 @@ export function PengaturanPage() {
                 reject(new Error('Ukuran foto terlalu besar setelah dikompres.'));
                 return;
               }
-              resolve({ driveDataUrl, compactDataUrl });
+              resolve({ compactDataUrl });
             };
             img.onerror = () => reject(new Error('Gambar tidak valid'));
             img.src = String(reader.result || '');
@@ -299,32 +281,8 @@ export function PengaturanPage() {
         }
       );
 
-      let finalUrl = processed.compactDataUrl;
-      let uploadedToDrive = false;
-
-      if (cloudConnected && isOnline) {
-        try {
-          const upRes = await apiUploadPhoto({
-            fileName: `foto-profil-guru-${Date.now()}`,
-            mimeType: 'image/jpeg',
-            base64Data: processed.driveDataUrl,
-            folderName: 'Foto Profil',
-          });
-          if (upRes.ok && upRes.data?.viewUrl) {
-            finalUrl = upRes.data.viewUrl;
-            uploadedToDrive = true;
-          }
-        } catch {
-          // Fallback otomatis ke compact base64 bila offline atau Code.gs lama
-        }
-      }
-
-      setSetting('foto_guru', finalUrl);
-      toast(
-        uploadedToDrive
-          ? 'Foto profil guru berhasil diunggah ke folder Foto Profil di Google Drive.'
-          : 'Foto profil guru disimpan dan ikut tersinkron ke Spreadsheet.'
-      );
+      setSetting('foto_guru', processed.compactDataUrl);
+      toast('Foto profil guru disimpan dan ikut tersinkron ke Spreadsheet.');
     } catch {
       toast('Foto profil gagal diproses. Gunakan gambar PNG, JPG, atau WebP.', 'error');
     } finally {
@@ -1027,13 +985,20 @@ export function PengaturanPage() {
             className={`inline-flex items-center gap-1.5 text-xs font-medium ${
               cloudConnected
                 ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-slate-500 dark:text-slate-400'
+                : authMode === 'oauth' && needsAuth
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             {cloudConnected ? (
               <>
                 <Check className="w-3.5 h-3.5" />
                 <span>Terhubung ke Drive</span>
+              </>
+            ) : authMode === 'oauth' && needsAuth ? (
+              <>
+                <CloudOff className="w-3.5 h-3.5" />
+                <span>Perlu masuk ulang Google</span>
               </>
             ) : (
               <>
@@ -1048,8 +1013,8 @@ export function PengaturanPage() {
           <div>
             Status penyimpanan:{' '}
             <strong className="text-slate-900 dark:text-slate-100">
-              {cloudConnected
-                ? 'Sinkronisasi otomatis ke Google Drive pribadi'
+              {authMode === 'oauth' && hasGoogleToken
+                ? `Sinkronisasi Google Drive & Sheets (${googleUser?.email || 'Akun Google'})`
                 : 'Sementara tersimpan lokal di perangkat ini'}
             </strong>
           </div>
@@ -1058,114 +1023,93 @@ export function PengaturanPage() {
             <strong className="text-slate-700 dark:text-slate-200">
               {storageBackend === 'indexeddb' ? 'IndexedDB (kapasitas besar)' : 'localStorage'}
             </strong>
-            {' · '}Foto jurnal dan foto profil guru disimpan ke folder <em>Foto Jurnal</em> /{' '}
-            <em>Foto Profil</em> di Google Drive (Code.gs v1.4) dengan fallback kompresi otomatis.
+            {authMode === 'oauth'
+              ? ' · Perubahan otomatis tersinkron ke Google Sheets saat online.'
+              : ' · Mendukung penyimpanan lokal maupun Google Drive.'}
           </div>
-          {cloudConnected && (
-            <div className="text-xs text-slate-500 dark:text-slate-400">
+          {(cloudConnected || authMode === 'oauth') && (
+            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               Status sinkronisasi: {syncState} · Antrean menunggu: {pendingCount}
+              {lastSyncedAt &&
+                ` · Terakhir tersimpan: ${new Date(lastSyncedAt).toLocaleString('id-ID', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`}
             </div>
           )}
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setDriveUrlError('');
-            setIsTestingDrive(true);
-            void connectDriveUrl(driveUrlInput).then((res) => {
-              setIsTestingDrive(false);
-              if (!res.ok) {
-                setDriveUrlError(res.error || 'Gagal terhubung ke Google Apps Script.');
-              }
-            });
-          }}
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3"
-        >
-          <div>
-            <label className={labelCls}>URL Web App Google Apps Script (/exec)</label>
-            <input
-              type="url"
-              value={driveUrlInput}
-              onChange={(e) => {
-                setDriveUrlInput(e.target.value);
-                if (driveUrlError) setDriveUrlError('');
-              }}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              disabled={isEnvScriptUrl}
-              className={inputCls}
-            />
-            {isEnvScriptUrl && (
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Endpoint ini ditetapkan secara bawaan oleh pengelola aplikasi.
-              </p>
-            )}
-            {driveUrlError && (
-              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{driveUrlError}</p>
-            )}
-          </div>
+        {/* Kartu Login Google OAuth */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+          {authMode === 'oauth' && hasGoogleToken && googleUser ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Akun Google Terhubung
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-all">
+                    {googleUser.displayName ? `${googleUser.displayName} (${googleUser.email})` : googleUser.email}
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  Google Drive &amp; Sheets Aktif
+                </span>
+              </div>
 
-          <div className="flex flex-wrap gap-2">
-            {!isEnvScriptUrl && (
-              <button
-                type="submit"
-                disabled={isTestingDrive}
-                className="accent-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold min-h-[42px] cursor-pointer disabled:opacity-60"
-              >
-                {isTestingDrive ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Menguji Koneksi...</span>
-                  </>
-                ) : (
-                  <>
-                    <Cloud className="w-3.5 h-3.5" />
-                    <span>Simpan & Uji Koneksi</span>
-                  </>
-                )}
-              </button>
-            )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isLoggingInGoogle}
+                  onClick={() => void signInWithGoogle()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoggingInGoogle ? 'animate-spin' : ''}`} />
+                  <span>Ganti Akun Google</span>
+                </button>
 
-            {cloudConnected && hasCustomUrl && !isEnvScriptUrl && (
-              <button
-                type="button"
-                onClick={() =>
-                  askConfirm({
-                    title: 'Putuskan koneksi Google Drive?',
-                    message:
-                      'URL Web App yang tersimpan di perangkat ini akan dihapus. Data lokal dan data di Drive Anda tidak akan terhapus.',
-                    confirmLabel: 'Putuskan Koneksi',
-                    destructive: true,
-                    onConfirm: () => {
-                      disconnectDriveUrl();
-                      setDriveUrlInput('');
-                    },
-                  })
-                }
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[42px] cursor-pointer"
-              >
-                <CloudOff className="w-3.5 h-3.5" />
-                <span>Putuskan URL</span>
-              </button>
-            )}
-          </div>
-
-          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 dark:border-slate-700/60">
-            <span className="text-xs text-slate-600 dark:text-slate-300">
-              Belum punya URL Web App? Buka panduan lengkap & salin kode siap pakai.
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowDriveGuide(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer whitespace-nowrap"
-            >
-              <BookOpen className="w-3.5 h-3.5 accent-text" />
-              <span>Panduan & Kode Apps Script</span>
-            </button>
-          </div>
-        </form>
-
-        <DriveSetupGuideModal open={showDriveGuide} onClose={() => setShowDriveGuide(false)} />
+                <button
+                  type="button"
+                  onClick={() =>
+                    askConfirm({
+                      title: 'Putuskan akun Google dari perangkat ini?',
+                      message:
+                        'Sesi Google Drive di perangkat ini akan diputuskan. Data di Google Sheets dan data lokal perangkat tidak akan dihapus.',
+                      confirmLabel: 'Putuskan Akun',
+                      destructive: true,
+                      onConfirm: () => {
+                        void disconnectGoogleAccount();
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 min-h-[40px] cursor-pointer"
+                >
+                  <CloudOff className="w-3.5 h-3.5" />
+                  <span>Putuskan Akun</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Masuk dengan Akun Google
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  Hubungkan Google Drive secara langsung agar aplikasi dapat membuat dan menyimpan
+                  file <strong>Database JurnalE</strong> di Drive pribadi Anda.
+                </p>
+              </div>
+              <GoogleSignInButton
+                onClick={() => void signInWithGoogle()}
+                loading={isLoggingInGoogle}
+                label={authMode === 'oauth' && googleUser ? 'Lanjutkan dengan Google' : 'Masuk dengan Google'}
+              />
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap gap-2">
           <button
@@ -1178,14 +1122,24 @@ export function PengaturanPage() {
           </button>
 
           {cloudConnected && (
-            <button
-              type="button"
-              onClick={() => void pushAllLocalToDrive()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Kirim Data Lokal ke Drive</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void pullFromDrive()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Tarik dari Drive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void pushAllLocalToDrive()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Kirim Data Lokal ke Drive</span>
+              </button>
+            </>
           )}
 
           {hasSheetUrl && (
@@ -1329,11 +1283,6 @@ export function PengaturanPage() {
             <strong>Jangan bagikan file Database JurnalE</strong> di Google Drive ke orang lain.
             Siapa pun yang memiliki akses file itu dapat melihat seluruh data siswa, nilai, dan
             kontak orang tua.
-          </li>
-          <li>
-            <strong>Persetujuan izin pertama kali:</strong> bila muncul peringatan{' '}
-            <em>“Google belum memverifikasi aplikasi ini”</em>, pastikan tautan resmi dari
-            sekolah, lalu klik <strong>Lanjutan</strong> → <strong>Buka JurnalE</strong>.
           </li>
           <li>
             <strong>Data terhapus tidak sengaja?</strong> Gunakan fitur{' '}

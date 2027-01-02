@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Akun admin penjual JurnalE yang berhak mengelola lisensi Pro.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Alamat email Google admin (huruf kecil)."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Nama tampilan admin."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Peran pengguna admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen admin."
+        }
+      },
+      "required": ["email", "name", "role", "createdAt"]
+    },
+    "ProLicense": {
+      "title": "ProLicense",
+      "description": "Lisensi Paket Pro yang terikat langsung pada satu alamat email Google guru.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email Google guru pemilik lisensi Pro (huruf kecil)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["aktif", "dicabut"],
+          "description": "Status aktif atau dicabutnya lisensi."
+        },
+        "activationType": {
+          "type": "string",
+          "enum": ["direct", "code"],
+          "description": "Metode aktivasi: langsung oleh admin (direct) atau penukaran kode (code)."
+        },
+        "codeHash": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Hash SHA-256 kode lisensi jika diaktifkan melalui kode, atau string kosong jika aktivasi langsung."
+        },
+        "activatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu aktivasi pertama lisensi."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Tanggal berakhir lisensi atau null untuk masa aktif selamanya."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Catatan admin atau pembeli."
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Email admin pemberi lisensi langsung atau 'self_redeem' untuk klaim kode."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir."
+        }
+      },
+      "required": [
+        "email",
+        "status",
+        "activationType",
+        "codeHash",
+        "activatedAt",
+        "expiresAt",
+        "note",
+        "grantedBy",
+        "updatedAt"
+      ]
+    },
+    "LicenseCode": {
+      "title": "LicenseCode",
+      "description": "Kode lisensi Pro JurnalE yang disimpan sebagai hash SHA-256.",
+      "type": "object",
+      "properties": {
+        "codeHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Hash SHA-256 dari kode lisensi JRN-XXXX-XXXX-XXXX."
+        },
+        "codeHint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "description": "Petunjuk tersamar kode lisensi (mis. JRN-****-****-AB3D)."
+        },
+        "durationDays": {
+          "type": "number",
+          "description": "Durasi aktif dalam hari sejak aktivasi pertama (0 = selamanya)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["aktif", "terpakai", "dicabut"],
+          "description": "Status kode lisensi."
+        },
+        "boundEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Email Google yang mengklaim kode ini, atau kosong jika belum diklaim."
+        },
+        "boundEmailHash": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Hash SHA-256 email yang mengklaim kode ini, atau kosong jika belum diklaim."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Catatan penjual."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email admin pembuat kode."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan kode."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu kode diklaim atau null."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Tanggal berakhir hasil perhitungan saat klaim atau null."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir."
+        }
+      },
+      "required": [
+        "codeHash",
+        "codeHint",
+        "durationDays",
+        "status",
+        "boundEmail",
+        "boundEmailHash",
+        "note",
+        "createdBy",
+        "createdAt",
+        "claimedAt",
+        "expiresAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Daftar admin penjual yang memiliki akses penuh ke Panel Admin Lisensi."
+    },
+    "/pro_licenses/{licenseId}": {
+      "schema": { "$ref": "#/entities/ProLicense" },
+      "description": "Status lisensi Pro aktif/dicabut per akun email Google (ID dokumen adalah hash SHA-256 email)."
+    },
+    "/license_codes/{codeHash}": {
+      "schema": { "$ref": "#/entities/LicenseCode" },
+      "description": "Kode aktivasi JRN-XXXX-XXXX-XXXX tersimpan dalam bentuk hash SHA-256."
+    }
+  }
+}

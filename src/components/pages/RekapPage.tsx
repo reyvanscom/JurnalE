@@ -14,6 +14,7 @@ import { currentMonthRange, formatDateShortId, todayISO } from '../../utils/date
 import {
   computePdfLayoutFit,
   computePdfLayoutFitAsync,
+  exportMonthlyBundleExcel,
   exportToExcel,
   exportToPdf,
   exportToWord,
@@ -426,6 +427,129 @@ export function RekapPage({ onOpenSettings }: { onOpenSettings?: () => void }) {
     paperSize === 'F4' ? '215mm 330mm' : 'A4'
   } ${orientation}; margin: ${layoutFit.marginMm}mm; } }`;
 
+  const handleExportMonthlyBundle = () => {
+    if (!isPro) {
+      openAktivasiPro();
+      return;
+    }
+    const students = [...db.Siswa]
+      .filter((s) => (!kelasId || s.kelas_id === kelasId) && s.status !== 'Nonaktif')
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+    const absensiRecords = db.Absensi.filter(
+      (a) =>
+        (!kelasId || a.kelas_id === kelasId) &&
+        (!mapel || a.mata_pelajaran === mapel) &&
+        a.tanggal >= startDate &&
+        a.tanggal <= endDate
+    );
+
+    const absensiRows = students.map((s, idx) => {
+      const sr = absensiRecords.filter((r) => r.siswa_id === s.id);
+      const h = sr.filter((r) => r.status === 'H').length;
+      const sk = sr.filter((r) => r.status === 'S').length;
+      const i = sr.filter((r) => r.status === 'I').length;
+      const a = sr.filter((r) => r.status === 'A').length;
+      const total = h + sk + i + a;
+      const pct = total > 0 ? `${Math.round((h / total) * 100)}%` : '-';
+      return [idx + 1, s.nis || '-', s.nama, h, sk, i, a, pct];
+    });
+
+    const jurnalList = [...db.Jurnal]
+      .filter(
+        (j) =>
+          (!kelasId || j.kelas_id === kelasId) &&
+          j.tanggal >= startDate &&
+          j.tanggal <= endDate
+      )
+      .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+
+    const jurnalRows = jurnalList.map((j, idx) => {
+      const digest = getAttendanceDigest(
+        db.Absensi,
+        db.Siswa,
+        j.tanggal,
+        j.kelas_id,
+        j.mata_pelajaran
+      );
+      const attText =
+        digest.total > 0
+          ? `H ${digest.h} · S ${digest.s} · I ${digest.i} · A ${digest.a}`
+          : '-';
+      return [
+        idx + 1,
+        formatDateShortId(j.tanggal),
+        db.Kelas.find((k) => k.id === j.kelas_id)?.nama_kelas || '-',
+        j.jam_ke || '-',
+        j.materi,
+        j.kegiatan || '-',
+        attText,
+        j.tindak_lanjut || '-',
+      ];
+    });
+
+    const scopedNilai = db.Nilai.filter(
+      (n) =>
+        (!kelasId || n.kelas_id === kelasId) &&
+        (!mapel || n.mata_pelajaran === mapel) &&
+        n.semester === semester
+    );
+    const attCache = new Map<string, ReturnType<typeof buildAttendanceScoreMap>>();
+    const getAttForClass = (kId: string) => {
+      if (!attCache.has(kId)) {
+        attCache.set(kId, buildAttendanceScoreMap(db.Absensi, kId, mapel));
+      }
+      return attCache.get(kId)!;
+    };
+    const nilaiRows = students.map((s, idx) => {
+      const studentGrades = scopedNilai.filter((n) => n.siswa_id === s.id);
+      const att = getAttForClass(s.kelas_id).get(s.id);
+      const sum = computeStudentGradeSummary(studentGrades, att, settings);
+      return [
+        idx + 1,
+        s.nama,
+        sum.kehadiran ?? '-',
+        sum.avgTugas ?? '-',
+        sum.avgPh ?? '-',
+        sum.avgUts ?? '-',
+        sum.avgUas ?? '-',
+        sum.avgSikap ?? '-',
+        sum.nilaiAkhir ?? '-',
+      ];
+    });
+
+    void exportMonthlyBundleExcel({
+      schoolName: profile?.nama_sekolah || 'Sekolah',
+      teacherName: profile?.nama_lengkap || profile?.nama_panggilan || 'Guru',
+      teacherNip: settings.nip_guru,
+      principalName: settings.nama_ks,
+      principalNip: settings.nip_ks,
+      periodLabel: `${formatDateShortId(startDate)} s.d. ${formatDateShortId(endDate)}`,
+      kelasName,
+      semester,
+      tahunAjaran: settings.tahun_ajaran_aktif,
+      filenameBase: `bundel-laporan-${kelasName.replace(/\s+/g, '-')}-${todayISO()}`,
+      summaryStats: {
+        totalStudents: students.length,
+        absensiCount: absensiRecords.length,
+        jurnalCount: jurnalList.length,
+        nilaiCount: scopedNilai.length,
+      },
+      absensi: {
+        headers: ['No', 'NIS', 'Nama Siswa', 'H', 'S', 'I', 'A', '% Hadir'],
+        rows: absensiRows,
+      },
+      jurnal: {
+        headers: ['No', 'Tanggal', 'Kelas', 'Jam', 'Materi', 'Kegiatan', 'Kehadiran', 'Tindak Lanjut'],
+        rows: jurnalRows,
+      },
+      nilai: {
+        headers: ['No', 'Nama Siswa', 'Hadir', 'Rata² Tugas', 'PH', 'UTS', 'UAS', 'Sikap', 'Nilai Akhir'],
+        rows: nilaiRows,
+      },
+    }).then(() => toast('Bundel laporan Excel 4 sheet berhasil diunduh.'));
+  };
+
   return (
     <div className="space-y-5">
       <style>{printPageRule}</style>
@@ -436,6 +560,15 @@ export function RekapPage({ onOpenSettings }: { onOpenSettings?: () => void }) {
         action={
           rekapTab === 'dokumen' ? (
             <div className="flex flex-wrap gap-2 no-print">
+              <button
+                type="button"
+                onClick={handleExportMonthlyBundle}
+                title={!isPro ? 'Aktifkan Pro untuk mengunduh Bundel Laporan 4 sheet' : 'Unduh Ringkasan, Absensi, Jurnal & Nilai sekaligus dalam 1 file Excel'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-medium min-h-[42px] cursor-pointer whitespace-nowrap"
+              >
+                {isPro ? <Layers className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                <span>Bundel Laporan</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
