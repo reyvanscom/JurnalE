@@ -760,10 +760,19 @@ function menuGenerateLicenses() {
     escapeHtml_(lines.join('\n')) +
     '</textarea></div>';
 
-  ui.showModalDialog(
-    HtmlService.createHtmlOutput(html).setWidth(520).setHeight(320),
-    'Kode Lisensi Pro Baru'
-  );
+  try {
+    ui.showModalDialog(
+      HtmlService.createHtmlOutput(html).setWidth(520).setHeight(320),
+      'Kode Lisensi Pro Baru'
+    );
+  } catch (err) {
+    ui.alert(
+      'Kode Lisensi Pro Baru (Segera Salin)',
+      lines.join('\n') +
+        '\n\nCatatan: Spreadsheet hanya menyimpan hash SHA-256. Kode ini tidak dapat dilihat ulang.',
+      ui.ButtonSet.OK
+    );
+  }
 }
 
 function menuRevokeLicense() {

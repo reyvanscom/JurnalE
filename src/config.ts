@@ -6,11 +6,10 @@
  * Jika dikosongkan (""), setiap guru dapat menghubungkan URL Apps Script
  * Google Drive miliknya sendiri langsung dari halaman awal atau menu Pengaturan.
  */
-export const APPS_SCRIPT_URL: string = '';
+export const APPS_SCRIPT_URL: string = 'https://script.google.com/macros/s/AKfycbxCmxyIdxM2ybps-KJ38INcTI4av0fsNZzHV--kBv_F3J7FX_eN3k8MhKi2gehWwgLL/exec';
 
 /**
  * URL Web App Google Apps Script "JurnalE License" (/exec) milik pemilik aplikasi.
- * Tempelkan URL deployment backend lisensi di sini atau atur lewat env VITE_LICENSE_API_URL.
  */
 export const LICENSE_API_URL: string = String(import.meta.env.VITE_LICENSE_API_URL || '').trim();
 
