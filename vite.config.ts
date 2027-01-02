@@ -15,13 +15,20 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'assets/aistudio/logo-jurnale-hd-2048_5ad93a1c.png',
+        ],
         manifest: {
           id: './',
           name: 'JurnalE — Jurnal Guru Elektronik',
           short_name: 'JurnalE',
           description: 'Administrasi guru Indonesia: jadwal, absensi, nilai, jurnal mengajar, guru wali, dan ekspor laporan.',
-          theme_color: '#0284c7',
+          theme_color: '#0080cd',
           background_color: '#f8fafc',
           display: 'standalone',
           orientation: 'portrait',

@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Sun,
   Trash2,
@@ -26,6 +27,11 @@ import { useStore } from '../../context/StoreContext';
 import { apiUploadPhoto } from '../../services/api';
 import { THEME_OPTIONS, type ColorMode, type Gender, type Kelas } from '../../types';
 import { nowISO } from '../../utils/date';
+import {
+  canAddNewClass,
+  formatLicenseDateId,
+  FREE_MAX_CLASSES,
+} from '../../utils/license';
 import { clearPinLock, hasPinLock, isValidPinFormat, savePinLock } from '../../utils/pinLock';
 import {
   cleanText,
@@ -71,6 +77,12 @@ export function PengaturanPage() {
     logoutAndClearDevice,
     askConfirm,
     toast,
+    licenseState,
+    isPro,
+    isVerifyingLicense,
+    refreshLicense,
+    clearLocalLicense,
+    openAktivasiPro,
   } = useStore();
 
   const [driveUrlInput, setDriveUrlInput] = useState(scriptUrl || '');
@@ -340,7 +352,17 @@ export function PengaturanPage() {
     toast('Pengaturan akademik dan bobot nilai disimpan.');
   };
 
+  const canCreateClass = canAddNewClass(db.Kelas, isPro);
+
   const addClass = () => {
+    if (!canCreateClass) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk menambah kelas lagi.`,
+        'info'
+      );
+      openAktivasiPro();
+      return;
+    }
     const nama = cleanText(newClassName, 60);
     if (!nama) return;
     if (db.Kelas.some((k) => k.nama_kelas.toLowerCase() === nama.toLowerCase())) {
@@ -363,6 +385,11 @@ export function PengaturanPage() {
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isPro) {
+      if (restoreRef.current) restoreRef.current.value = '';
+      openAktivasiPro();
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
@@ -386,8 +413,128 @@ export function PengaturanPage() {
     <div className="space-y-6 max-w-4xl">
       <SectionHeader
         title="Pengaturan"
-        subtitle="Kelola profil, kelas, bobot nilai, tema tampilan, cadangan, dan keamanan data."
+        subtitle="Kelola lisensi, profil, kelas, bobot nilai, tema tampilan, cadangan, dan keamanan data."
       />
+
+      {/* Lisensi JurnalE (Pengaturan > Lisensi) */}
+      <section id="pengaturan-lisensi" className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 accent-text shrink-0" />
+              <span>Lisensi & Paket</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Status paket Gratis/Pro, masa berlaku lisensi, dan pengelolaan aktivasi.
+            </p>
+          </div>
+          <span
+            className={`text-xs font-semibold px-2.5 py-1 rounded-lg ${
+              licenseState.status === 'pro_offline_grace'
+                ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                : isPro
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            {licenseState.status === 'pro_offline_grace'
+              ? `Pro Offline (Sisa ${licenseState.graceDaysLeft} hari)`
+              : isPro
+                ? 'Pro Aktif'
+                : 'Gratis'}
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div>
+            <span className="text-xs text-slate-500 dark:text-slate-400 block">Paket</span>
+            <strong className="text-slate-900 dark:text-slate-100">
+              {isPro ? 'Paket Pro' : 'Gratis Terbatas'}
+            </strong>
+          </div>
+          <div>
+            <span className="text-xs text-slate-500 dark:text-slate-400 block">
+              Email Terdaftar
+            </span>
+            <strong className="text-slate-900 dark:text-slate-100 break-all">
+              {licenseState.session?.email || '-'}
+            </strong>
+          </div>
+          <div>
+            <span className="text-xs text-slate-500 dark:text-slate-400 block">Status</span>
+            <strong className="text-slate-900 dark:text-slate-100">
+              {licenseState.status === 'pro_offline_grace'
+                ? `Aktif Offline (Masa tenggang tersisa ${licenseState.graceDaysLeft} hari)`
+                : isPro
+                  ? 'Aktif & Terverifikasi'
+                  : 'Paket Gratis (Maks. 4 kelas, 40 siswa/kelas)'}
+            </strong>
+          </div>
+          <div>
+            <span className="text-xs text-slate-500 dark:text-slate-400 block">
+              Tanggal Berakhir
+            </span>
+            <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
+              {isPro ? formatLicenseDateId(licenseState.session?.expires_at) : '-'}
+            </strong>
+            {licenseState.session?.last_verified_at && (
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                Dicek terakhir:{' '}
+                {new Date(licenseState.session.last_verified_at).toLocaleString('id-ID', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openAktivasiPro}
+            className="accent-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium min-h-[44px] cursor-pointer whitespace-nowrap"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>{isPro ? 'Halaman Aktivasi Pro' : 'Aktivasi Pro'}</span>
+          </button>
+
+          {licenseState.session && (
+            <>
+              <button
+                type="button"
+                disabled={isVerifyingLicense}
+                onClick={() => void refreshLicense(false)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw className={`w-4 h-4 ${isVerifyingLicense ? 'animate-spin' : ''}`} />
+                <span>Periksa Status</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  askConfirm({
+                    title: 'Lepas lisensi dari perangkat ini?',
+                    message:
+                      'Aplikasi akan kembali ke Paket Gratis di perangkat ini. Data siswa, nilai, absensi, dan jurnal di Google Drive maupun lokal tetap aman dan tidak dihapus.',
+                    confirmLabel: 'Lepas Lisensi',
+                    destructive: true,
+                    onConfirm: clearLocalLicense,
+                  })
+                }
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-sm font-medium min-h-[44px] cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Lepas Lisensi</span>
+              </button>
+            </>
+          )}
+        </div>
+      </section>
 
       {/* Tema & Mode Gelap */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
@@ -685,24 +832,39 @@ export function PengaturanPage() {
 
       {/* Kelola Kelas */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-          Kelola Kelas
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Kelola Kelas
+          </h2>
+          {!isPro && (
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {db.Kelas.length}/{FREE_MAX_CLASSES} kelas (Gratis)
+            </span>
+          )}
+        </div>
         <div className="flex gap-2">
           <input
             type="text"
             value={newClassName}
             onChange={(e) => setNewClassName(e.target.value)}
-            placeholder="Tambah kelas baru (mis. IX C)"
+            placeholder={
+              canCreateClass
+                ? 'Tambah kelas baru (mis. IX C)'
+                : `Batas ${FREE_MAX_CLASSES} kelas Gratis tercapai`
+            }
             className={inputCls}
           />
           <button
             type="button"
-            onClick={addClass}
-            className="accent-btn inline-flex items-center gap-1.5 px-4 rounded-xl text-sm font-medium min-h-[44px] shrink-0 cursor-pointer"
+            onClick={canCreateClass ? addClass : openAktivasiPro}
+            className={`inline-flex items-center gap-1.5 px-4 rounded-xl text-sm font-medium min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap ${
+              canCreateClass
+                ? 'accent-btn'
+                : 'border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah</span>
+            {canCreateClass ? <Plus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            <span>{canCreateClass ? 'Tambah' : 'Pro'}</span>
           </button>
         </div>
         <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -1040,19 +1202,19 @@ export function PengaturanPage() {
 
           <button
             type="button"
-            onClick={exportBackupJson}
+            onClick={() => (isPro ? exportBackupJson() : openAktivasiPro())}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer"
           >
-            <Download className="w-4 h-4" />
+            {isPro ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4 text-amber-500" />}
             <span>Unduh Cadangan JSON</span>
           </button>
 
           <button
             type="button"
-            onClick={() => restoreRef.current?.click()}
+            onClick={() => (isPro ? restoreRef.current?.click() : openAktivasiPro())}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium min-h-[44px] cursor-pointer"
           >
-            <Upload className="w-4 h-4" />
+            {isPro ? <Upload className="w-4 h-4" /> : <Lock className="w-4 h-4 text-amber-500" />}
             <span>Pulihkan JSON</span>
           </button>
           <input

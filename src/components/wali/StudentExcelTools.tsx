@@ -2,12 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Download,
+  Lock,
   Plus,
   Upload,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Gender, Kelas, Siswa } from '../../types';
 import { nowISO, todayISO } from '../../utils/date';
+import {
+  canAddNewClass,
+  canAddStudentsToClass,
+  FREE_MAX_CLASSES,
+  FREE_MAX_STUDENTS_PER_CLASS,
+} from '../../utils/license';
 import { cleanText, generateId, neutralizeFormula } from '../../utils/security';
 import { inputCls, labelCls, Modal } from '../ui/FeedbackOverlays';
 
@@ -322,7 +329,7 @@ export function StudentExcelBar({
   onAddManual: () => void;
   onImportedIds?: (studentIds: string[]) => void;
 }) {
-  const { db, settings, saveMany, toast } = useStore();
+  const { db, settings, saveMany, toast, isPro, openAktivasiPro } = useStore();
   const isCrossClass = mode === 'guruwali' || mode === 'ekstra';
   const templates =
     mode === 'guruwali'
@@ -489,13 +496,26 @@ export function StudentExcelBar({
           });
         }
       }
-      if (newKelasToSave.length > 0) {
-        saveMany('Kelas', newKelasToSave, true);
+      if (!isPro && db.Kelas.length + newKelasToSave.length > FREE_MAX_CLASSES) {
+        toast(
+          `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk membuat kelas baru.`,
+          'info'
+        );
+        setPreviewOpen(false);
+        openAktivasiPro();
+        return;
       }
     }
 
     const siswaToSave: Siswa[] = [];
     const affectedIds: string[] = [];
+    const projectedCounts = new Map<string, number>();
+    const touchedKelasIds = new Set<string>();
+    for (const s of db.Siswa) {
+      if (s.kelas_id) {
+        projectedCounts.set(s.kelas_id, (projectedCounts.get(s.kelas_id) || 0) + 1);
+      }
+    }
 
     for (const r of validRows) {
       const targetKelasId =
@@ -509,9 +529,20 @@ export function StudentExcelBar({
         : undefined;
 
       if (existing) {
+        const nextKelasId = isCrossClass ? targetKelasId : existing.kelas_id;
+        if (nextKelasId && nextKelasId !== existing.kelas_id) {
+          if (existing.kelas_id) {
+            projectedCounts.set(
+              existing.kelas_id,
+              Math.max(0, (projectedCounts.get(existing.kelas_id) || 0) - 1)
+            );
+          }
+          projectedCounts.set(nextKelasId, (projectedCounts.get(nextKelasId) || 0) + 1);
+          touchedKelasIds.add(nextKelasId);
+        }
         const updated: Siswa = {
           ...existing,
-          kelas_id: isCrossClass ? targetKelasId : existing.kelas_id,
+          kelas_id: nextKelasId,
           nis: r.nis || existing.nis,
           nisn: r.nisn || existing.nisn,
           nama: r.nama || existing.nama,
@@ -524,6 +555,8 @@ export function StudentExcelBar({
         siswaToSave.push(updated);
         affectedIds.push(updated.id);
       } else {
+        projectedCounts.set(targetKelasId, (projectedCounts.get(targetKelasId) || 0) + 1);
+        touchedKelasIds.add(targetKelasId);
         const newId = generateId();
         const created: Siswa = {
           id: newId,
@@ -545,6 +578,23 @@ export function StudentExcelBar({
       }
     }
 
+    if (!isPro) {
+      for (const kId of touchedKelasIds) {
+        if ((projectedCounts.get(kId) || 0) > FREE_MAX_STUDENTS_PER_CLASS) {
+          toast(
+            `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk mengimpor semua siswa.`,
+            'info'
+          );
+          setPreviewOpen(false);
+          openAktivasiPro();
+          return;
+        }
+      }
+    }
+
+    if (newKelasToSave.length > 0) {
+      saveMany('Kelas', newKelasToSave, true);
+    }
     if (siswaToSave.length > 0) {
       saveMany('Siswa', siswaToSave, true);
     }
@@ -611,10 +661,26 @@ export function StudentExcelBar({
             </button>
             <button
               type="button"
-              onClick={onAddManual}
+              onClick={() => {
+                if (
+                  mode === 'walikelas' &&
+                  activeKelasId &&
+                  !canAddStudentsToClass(db.Siswa, activeKelasId, 1, isPro)
+                ) {
+                  openAktivasiPro();
+                  return;
+                }
+                onAddManual();
+              }}
               className="accent-btn inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold min-h-[42px] cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
+              {mode === 'walikelas' &&
+              activeKelasId &&
+              !canAddStudentsToClass(db.Siswa, activeKelasId, 1, isPro) ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
               <span>Tambah Manual</span>
             </button>
             <input
@@ -768,7 +834,7 @@ export function StudentEditModal({
   onClose: () => void;
   onSaved?: (savedStudent: Siswa, isNew: boolean) => void;
 }) {
-  const { db, settings, saveRecord, toast } = useStore();
+  const { db, settings, saveRecord, toast, isPro, openAktivasiPro } = useStore();
   const [nama, setNama] = useState('');
   const [kelasId, setKelasId] = useState(defaultKelasId);
   const [customKelasMode, setCustomKelasMode] = useState(false);
@@ -818,6 +884,8 @@ export function StudentEditModal({
     const ts = nowISO();
     let targetKelasId = kelasId;
 
+    let pendingNewKelas: Kelas | null = null;
+
     if ((mode === 'guruwali' || mode === 'ekstra') && customKelasMode) {
       const cleanedKelas = cleanText(customKelasName, 40);
       if (!cleanedKelas) {
@@ -830,30 +898,50 @@ export function StudentEditModal({
       if (existingKelas) {
         targetKelasId = existingKelas.id;
       } else {
+        if (!canAddNewClass(db.Kelas, isPro)) {
+          toast(
+            `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk membuat kelas baru.`,
+            'info'
+          );
+          onClose();
+          openAktivasiPro();
+          return;
+        }
         targetKelasId = generateId();
-        saveRecord(
-          'Kelas',
-          {
-            id: targetKelasId,
-            nama_kelas: cleanedKelas,
-            tingkat: '',
-            rombel: '',
-            tahun_ajaran: settings.tahun_ajaran_aktif,
-            keterangan:
-              mode === 'ekstra'
-                ? 'Dibuat dari menu Ekstrakurikuler'
-                : 'Dibuat dari menu Guru Wali',
-            created_at: ts,
-            updated_at: ts,
-          },
-          true
-        );
+        pendingNewKelas = {
+          id: targetKelasId,
+          nama_kelas: cleanedKelas,
+          tingkat: '',
+          rombel: '',
+          tahun_ajaran: settings.tahun_ajaran_aktif,
+          keterangan:
+            mode === 'ekstra'
+              ? 'Dibuat dari menu Ekstrakurikuler'
+              : 'Dibuat dari menu Guru Wali',
+          created_at: ts,
+          updated_at: ts,
+        };
       }
     }
 
     if (!targetKelasId) {
       toast('Pilih atau isi kelas siswa.', 'error');
       return;
+    }
+
+    const isEnteringTargetClass = !editing || editing.kelas_id !== targetKelasId;
+    if (isEnteringTargetClass && !canAddStudentsToClass(db.Siswa, targetKelasId, 1, isPro)) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambah lebih banyak siswa.`,
+        'info'
+      );
+      onClose();
+      openAktivasiPro();
+      return;
+    }
+
+    if (pendingNewKelas) {
+      saveRecord('Kelas', pendingNewKelas, true);
     }
 
     const saved: Siswa = editing

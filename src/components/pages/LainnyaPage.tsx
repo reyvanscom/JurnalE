@@ -5,6 +5,7 @@ import {
   ClipboardList,
   ExternalLink,
   FileSpreadsheet,
+  KeyRound,
   LogOut,
   RefreshCw,
   Settings,
@@ -68,6 +69,12 @@ const ITEMS: {
     icon: FileSpreadsheet,
   },
   {
+    id: 'aktivasi',
+    title: 'Aktivasi Pro',
+    desc: 'Status paket Gratis/Pro dan aktivasi kode lisensi',
+    icon: KeyRound,
+  },
+  {
     id: 'pengaturan',
     title: 'Pengaturan',
     desc: 'Profil, tema, mode gelap, KKM, bobot nilai, cadangan',
@@ -76,7 +83,8 @@ const ITEMS: {
 ];
 
 export function LainnyaPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
-  const { spreadsheet, pendingCount, syncNow, askConfirm, logoutAndClearDevice } = useStore();
+  const { spreadsheet, pendingCount, syncNow, askConfirm, logoutAndClearDevice, isPro } =
+    useStore();
   const hasUrl = spreadsheet?.spreadsheetUrl && isSafeHttpUrl(spreadsheet.spreadsheetUrl);
 
   return (
@@ -101,8 +109,19 @@ export function LainnyaPage({ onNavigate }: { onNavigate: (page: PageId) => void
                   <Icon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {item.title}
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <span>{item.title}</span>
+                    {item.id === 'aktivasi' && (
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                          isPro
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {isPro ? 'Pro' : 'Gratis'}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {item.desc}

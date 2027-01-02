@@ -3,6 +3,7 @@ import {
   CheckSquare,
   Edit3,
   FolderPlus,
+  Lock,
   Plus,
   Search,
   Square,
@@ -13,6 +14,12 @@ import {
 import { useStore } from '../../context/StoreContext';
 import type { Kelas, Siswa } from '../../types';
 import { nowISO } from '../../utils/date';
+import {
+  canAddNewClass,
+  canAddStudentsToClass,
+  FREE_MAX_CLASSES,
+  FREE_MAX_STUDENTS_PER_CLASS,
+} from '../../utils/license';
 import { cleanText, generateId } from '../../utils/security';
 import { inputCls, labelCls, Modal } from '../ui/FeedbackOverlays';
 
@@ -30,7 +37,17 @@ export function KelolaKelasModal({
   onClose: () => void;
   onAfterDeleteKelas?: (deletedId: string) => void;
 }) {
-  const { db, settings, saveRecord, saveMany, deleteRecord, askConfirm, toast } = useStore();
+  const {
+    db,
+    settings,
+    saveRecord,
+    saveMany,
+    deleteRecord,
+    askConfirm,
+    toast,
+    isPro,
+    openAktivasiPro,
+  } = useStore();
 
   const [tab, setTab] = useState<'kelas' | 'kelompok'>(initialTab);
   const [prevOpen, setPrevOpen] = useState(false);
@@ -111,6 +128,8 @@ export function KelolaKelasModal({
     );
   }, [db.Siswa, sourceKelasFilter, studentFilterMode, studentSearch, unassignedStudents]);
 
+  const canCreateClass = canAddNewClass(db.Kelas, isPro);
+
   const createKelasRecord = (namaInput: string, ketInput = ''): Kelas | null => {
     const nama = cleanText(namaInput, 60);
     if (!nama) {
@@ -123,6 +142,15 @@ export function KelolaKelasModal({
     if (existing) {
       toast(`Kelas ${nama} sudah ada.`, 'info');
       return existing;
+    }
+    if (!canCreateClass) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk menambah kelas.`,
+        'info'
+      );
+      onClose();
+      openAktivasiPro();
+      return null;
     }
     const ts = nowISO();
     const parts = nama.split(/\s+/);
@@ -230,6 +258,19 @@ export function KelolaKelasModal({
   };
 
   const assignSingleStudent = (student: Siswa, nextKelasId: string) => {
+    if (
+      nextKelasId &&
+      student.kelas_id !== nextKelasId &&
+      !canAddStudentsToClass(db.Siswa, nextKelasId, 1, isPro)
+    ) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambah siswa.`,
+        'info'
+      );
+      onClose();
+      openAktivasiPro();
+      return;
+    }
     const ts = nowISO();
     saveRecord('Siswa', { ...student, kelas_id: nextKelasId, updated_at: ts }, true);
     setCheckedIds((prev) => {
@@ -253,6 +294,21 @@ export function KelolaKelasModal({
     const targetKelas = db.Kelas.find((k) => k.id === targetKelasId);
     if (!targetKelas) {
       toast('Pilih kelas tujuan terlebih dahulu (atau buat kelas baru manual).', 'error');
+      return;
+    }
+    const incomingCount = db.Siswa.filter(
+      (s) => checkedIds.has(s.id) && s.kelas_id !== targetKelas.id
+    ).length;
+    if (
+      incomingCount > 0 &&
+      !canAddStudentsToClass(db.Siswa, targetKelas.id, incomingCount, isPro)
+    ) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambah siswa.`,
+        'info'
+      );
+      onClose();
+      openAktivasiPro();
       return;
     }
     const ts = nowISO();
@@ -374,10 +430,18 @@ export function KelolaKelasModal({
                 </div>
               </div>
               <button
-                type="submit"
+                type={canCreateClass ? 'submit' : 'button'}
+                onClick={
+                  canCreateClass
+                    ? undefined
+                    : () => {
+                        onClose();
+                        openAktivasiPro();
+                      }
+                }
                 className="accent-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold min-h-[42px] cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                {canCreateClass ? <Plus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 <span>Tambah Kelas Manual</span>
               </button>
             </form>
@@ -418,10 +482,21 @@ export function KelolaKelasModal({
                 </div>
                 <button
                   type="button"
-                  onClick={handleAddQuickKelas}
+                  onClick={
+                    canCreateClass
+                      ? handleAddQuickKelas
+                      : () => {
+                          onClose();
+                          openAktivasiPro();
+                        }
+                  }
                   className="col-span-2 sm:col-span-1 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 min-h-[44px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
+                  {canCreateClass ? (
+                    <Plus className="w-4 h-4" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-amber-500" />
+                  )}
                   <span>Tambah Cepat</span>
                 </button>
               </div>
@@ -532,10 +607,18 @@ export function KelolaKelasModal({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setShowInlineNewKelas((v) => !v)}
+                  onClick={() =>
+                    canCreateClass
+                      ? setShowInlineNewKelas((v) => !v)
+                      : (onClose(), openAktivasiPro())
+                  }
                   className="inline-flex items-center gap-1 text-xs font-semibold accent-text hover:underline cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  {canCreateClass ? (
+                    <Plus className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-amber-500" />
+                  )}
                   <span>{showInlineNewKelas ? 'Tutup Form Kelas' : 'Buat Kelas Baru Manual'}</span>
                 </button>
               </div>

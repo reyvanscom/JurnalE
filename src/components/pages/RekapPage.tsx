@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   FileText,
   Layers,
+  Lock,
   Minimize2,
   Printer,
   Settings,
@@ -56,7 +57,7 @@ function loadSavedFitModes(): Record<ReportKind, ExportFitMode> {
 }
 
 export function RekapPage({ onOpenSettings }: { onOpenSettings?: () => void }) {
-  const { db, profile, settings, toast } = useStore();
+  const { db, profile, settings, toast, isPro, openAktivasiPro } = useStore();
   const range = currentMonthRange();
   const printSheetRef = useRef<HTMLDivElement>(null);
 
@@ -438,45 +439,67 @@ export function RekapPage({ onOpenSettings }: { onOpenSettings?: () => void }) {
               <button
                 type="button"
                 onClick={() => {
+                  if (!isPro) {
+                    openAktivasiPro();
+                    return;
+                  }
                   void exportToExcel(payload).then(() =>
                     toast('File Excel (.xlsx) berhasil diunduh.')
                   );
                 }}
+                title={!isPro ? 'Aktifkan Pro untuk mengunduh Excel' : undefined}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-medium min-h-[42px] cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-4 h-4" />
+                {isPro ? <FileSpreadsheet className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 <span>Excel</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  if (!isPro) {
+                    openAktivasiPro();
+                    return;
+                  }
                   void exportToWord(payload).then(() =>
                     toast('File Word (.docx) berhasil diunduh.')
                   );
                 }}
+                title={!isPro ? 'Aktifkan Pro untuk mengunduh Word' : undefined}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-600 text-white text-xs sm:text-sm font-medium min-h-[42px] cursor-pointer whitespace-nowrap"
               >
-                <FileText className="w-4 h-4" />
+                {isPro ? <FileText className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 <span>Word</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  if (!isPro) {
+                    openAktivasiPro();
+                    return;
+                  }
                   void exportToPdf(payload).then(() =>
                     toast('File PDF (.pdf) berhasil diunduh.')
                   );
                 }}
+                title={!isPro ? 'Aktifkan Pro untuk mengunduh PDF' : undefined}
                 className="accent-btn inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium min-h-[42px] cursor-pointer whitespace-nowrap"
               >
-                <FileText className="w-4 h-4" />
+                {isPro ? <FileText className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 <span>PDF</span>
               </button>
               <button
                 type="button"
-                onClick={handleBrowserPrint}
+                onClick={() => {
+                  if (!isPro) {
+                    openAktivasiPro();
+                    return;
+                  }
+                  handleBrowserPrint();
+                }}
+                title={!isPro ? 'Aktifkan Pro untuk mencetak dokumen' : undefined}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium min-h-[42px] cursor-pointer whitespace-nowrap"
               >
-                <Printer className="w-4 h-4" />
+                {isPro ? <Printer className="w-4 h-4" /> : <Lock className="w-4 h-4 text-amber-500" />}
                 <span>Cetak</span>
               </button>
               {onOpenSettings && (

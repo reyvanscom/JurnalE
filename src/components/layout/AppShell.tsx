@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   GraduationCap,
   Home,
+  KeyRound,
   Lock,
   LogOut,
   Menu,
@@ -52,6 +53,7 @@ const DESKTOP_NAV_EXTRA: NavItem[] = [
   { id: 'ekstra', label: 'Ekstrakurikuler', icon: Trophy },
   { id: 'pengingat', label: 'Pengingat', icon: Bell },
   { id: 'rekap', label: 'Rekap & Unduh', icon: FileSpreadsheet },
+  { id: 'aktivasi', label: 'Aktivasi Pro', icon: KeyRound },
   { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
 ];
 
@@ -71,6 +73,7 @@ const MORE_PAGES: PageId[] = [
   'ekstra',
   'pengingat',
   'rekap',
+  'aktivasi',
   'pengaturan',
   'lainnya',
 ];
@@ -97,6 +100,7 @@ export function AppShell({
     syncNow,
     logoutAndClearDevice,
     askConfirm,
+    isPro,
   } = useStore();
 
   const renderSyncLabel = () => {
@@ -195,7 +199,18 @@ export function AppShell({
                   }`}
                 >
                   <Icon className="w-[18px] h-[18px] shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
+                  {item.id === 'aktivasi' && (
+                    <span
+                      className={`ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
+                        isPro
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {isPro ? 'Pro' : 'Gratis'}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -246,8 +261,21 @@ export function AppShell({
                 sizeClass="w-8 h-8 text-[11px]"
               />
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                  {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('aktivasi')}
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 cursor-pointer ${
+                      isPro
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {isPro ? 'Pro' : 'Gratis'}
+                  </button>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {settings.tahun_ajaran_aktif} · {settings.semester_aktif}
@@ -366,9 +394,22 @@ export function AppShell({
               <Settings className="w-4 h-4" />
             </button>
             <div className="hidden lg:flex items-center gap-2.5 pl-2 ml-1 border-l border-slate-200 dark:border-slate-800">
-              <div className="text-right min-w-0 max-w-[140px]">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+              <div className="text-right min-w-0 max-w-[165px]">
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('aktivasi')}
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 cursor-pointer ${
+                      isPro
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {isPro ? 'Pro' : 'Gratis'}
+                  </button>
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {profile?.mata_pelajaran || 'Pendidik'}

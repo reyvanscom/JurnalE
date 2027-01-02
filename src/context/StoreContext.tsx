@@ -13,9 +13,13 @@ import {
   validateScriptUrl,
 } from '../services/api';
 import type {
+  ActiveAlarmItem,
+  AlarmSoundId,
   AppSettingsConfig,
+  CachedLicenseSession,
   ColorMode,
   DatabaseState,
+  LicenseStateSummary,
   Profil,
   SheetName,
   SpreadsheetInfo,
@@ -23,8 +27,26 @@ import type {
   SyncState,
   ThemeId,
 } from '../types';
+import { ALARM_SOUND_OPTIONS } from '../types';
+import { playAlarmPreview, startAlarmLoop, stopAlarmLoop } from '../utils/alarmAudio';
 import { nowISO } from '../utils/date';
+import {
+  activateLicenseApi,
+  clearCachedLicenseSession,
+  evaluateLicenseSummary,
+  loadCachedLicenseSession,
+  recordDailyLicenseCheckMs,
+  saveCachedLicenseSession,
+  shouldRunDailyLicenseCheck,
+  verifyLicenseApi,
+} from '../utils/license';
 import { idbDelete, idbGet, idbSet } from '../utils/localDb';
+import {
+  consumePendingNativeAlarm,
+  scheduleNativeSnooze,
+  stopNativeAlarm,
+  syncNativeAlarms,
+} from '../utils/nativeAlarm';
 import { generateId, safeJsonParse } from '../utils/security';
 
 export interface ToastItem {
@@ -58,7 +80,14 @@ const DEFAULT_SETTINGS: AppSettingsConfig = {
   nip_ks: '',
   logo_sekolah: '',
   foto_guru: '',
+  alarm_suara: 'bell',
+  alarm_fullscreen: true,
+  alarm_getar: true,
 };
+
+function isValidAlarmSound(value: unknown): value is AlarmSoundId {
+  return ALARM_SOUND_OPTIONS.some((opt) => opt.id === value);
+}
 
 function getPrimaryKey(sheet: SheetName): 'id' | 'kunci' {
   return sheet === 'Pengaturan' ? 'kunci' : 'id';
@@ -90,6 +119,9 @@ function parseSettings(rows: DatabaseState['Pengaturan']): AppSettingsConfig {
     nip_ks: map.nip_ks || '',
     logo_sekolah: map.logo_sekolah || '',
     foto_guru: map.foto_guru || '',
+    alarm_suara: isValidAlarmSound(map.alarm_suara) ? map.alarm_suara : DEFAULT_SETTINGS.alarm_suara,
+    alarm_fullscreen: map.alarm_fullscreen !== 'false',
+    alarm_getar: map.alarm_getar !== 'false',
   };
 }
 
@@ -140,10 +172,14 @@ interface StoreContextValue {
   colorMode: ColorMode;
   toasts: ToastItem[];
   confirmState: ConfirmState | null;
+  activeAlarm: ActiveAlarmItem | null;
   toast: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
   askConfirm: (cfg: Omit<ConfirmState, 'open'>) => void;
   closeConfirm: () => void;
+  triggerAlarmPreview: (sample?: Partial<ActiveAlarmItem>) => void;
+  dismissActiveAlarm: () => void;
+  snoozeActiveAlarm: (minutes?: number) => void;
   saveRecord: <K extends SheetName>(sheet: K, record: DatabaseState[K][number], silent?: boolean) => void;
   saveMany: <K extends SheetName>(sheet: K, records: DatabaseState[K][number][], silent?: boolean) => void;
   deleteRecord: (sheet: SheetName, id: string, silent?: boolean) => void;
@@ -160,6 +196,13 @@ interface StoreContextValue {
   exportBackupJson: () => void;
   restoreBackupJson: (jsonText: string) => { ok: boolean; error?: string };
   logoutAndClearDevice: () => void;
+  licenseState: LicenseStateSummary;
+  isPro: boolean;
+  isVerifyingLicense: boolean;
+  activateLicense: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  refreshLicense: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  clearLocalLicense: () => void;
+  openAktivasiPro: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -237,6 +280,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [syncMessage, setSyncMessage] = useState<string>('');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [activeAlarm, setActiveAlarm] = useState<ActiveAlarmItem | null>(null);
+
+  const [licenseSession, setLicenseSession] = useState<CachedLicenseSession | null>(() =>
+    loadCachedLicenseSession()
+  );
+  const [downgradeNotice, setDowngradeNotice] = useState<{
+    status: 'revoked' | 'expired' | 'grace_expired';
+    message: string;
+  } | null>(null);
+  const [isVerifyingLicense, setIsVerifyingLicense] = useState<boolean>(false);
 
   const dbRef = useRef<DatabaseState>(db);
   const queueRef = useRef<SyncOperation[]>(queue);
@@ -371,6 +424,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const settings = useMemo(() => parseSettings(db.Pengaturan), [db.Pengaturan]);
   const theme: ThemeId = profile?.tema || 'sky';
   const colorMode: ColorMode = profile?.mode_gelap || 'light';
+
+  const licenseState = useMemo(
+    () => evaluateLicenseSummary(licenseSession, isOnline, downgradeNotice),
+    [licenseSession, isOnline, downgradeNotice]
+  );
+  const isPro = licenseState.isPro;
+
+  const openAktivasiPro = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('jurnale-open-aktivasi'));
+    }
+  }, []);
 
   // Terapkan tema dan mode gelap ke documentElement
   useEffect(() => {
@@ -866,6 +931,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [mergeBootstrapData, toast]);
 
   const exportBackupJson = useCallback(() => {
+    if (!isPro) {
+      toast('Fitur cadangan JSON tersedia di Paket Pro.', 'info');
+      openAktivasiPro();
+      return;
+    }
     const payload = {
       app: 'JurnalE',
       version: APP_META.version,
@@ -882,10 +952,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     a.click();
     URL.revokeObjectURL(url);
     toast('Cadangan JSON berhasil diunduh.');
-  }, [db, toast]);
+  }, [db, isPro, openAktivasiPro, toast]);
 
   const restoreBackupJson = useCallback(
     (jsonText: string): { ok: boolean; error?: string } => {
+      if (!isPro) {
+        openAktivasiPro();
+        return { ok: false, error: 'Pemulihan cadangan JSON tersedia di Paket Pro.' };
+      }
       const parsed = safeJsonParse<{ database?: Partial<DatabaseState> } & Partial<DatabaseState>>(
         jsonText
       );
@@ -914,7 +988,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toast('Data berhasil dipulihkan dari file cadangan.');
       return { ok: true };
     },
-    [buildAllSaveOps, enqueueOp, toast]
+    [buildAllSaveOps, enqueueOp, isPro, openAktivasiPro, toast]
   );
 
   const logoutAndClearDevice = useCallback(() => {
@@ -922,6 +996,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(APP_META.queueKey);
     localStorage.removeItem(META_STARTED_KEY);
     localStorage.removeItem(META_SHEET_INFO_KEY);
+    clearCachedLicenseSession();
     void idbDelete(APP_META.storageKey);
     void idbDelete(APP_META.queueKey);
     queueRef.current = [];
@@ -929,159 +1004,407 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSpreadsheet(null);
     setDb(createEmptyDatabase());
     setHasStarted(false);
+    setLicenseSession(null);
+    setDowngradeNotice(null);
     setSyncState(cloudConnectedRef.current ? 'idle' : 'local');
-    toast('Cache lokal dan antrean di perangkat ini telah dihapus.', 'info');
+    toast('Cache lokal, sesi lisensi, dan antrean di perangkat ini telah dihapus.', 'info');
   }, [toast]);
 
-  // Sinkronkan notifikasi native Capacitor Android (bila dibungkus APK) agar berbunyi walau aplikasi tertutup
-  useEffect(() => {
-    const capWin = window as unknown as {
-      Capacitor?: {
-        isNativePlatform?: () => boolean;
-        Plugins?: {
-          LocalNotifications?: {
-            requestPermissions?: () => Promise<{ display?: string }>;
-            getPending?: () => Promise<{ notifications: { id: number }[] }>;
-            cancel?: (opts: { notifications: { id: number }[] }) => Promise<void>;
-            schedule?: (opts: { notifications: unknown[] }) => Promise<void>;
-          };
-        };
-      };
-    };
-    const plugin = capWin.Capacitor?.Plugins?.LocalNotifications;
-    if (!capWin.Capacitor?.isNativePlatform?.() || !plugin?.schedule) return;
+  const clearLocalLicense = useCallback(() => {
+    clearCachedLicenseSession();
+    setLicenseSession(null);
+    setDowngradeNotice(null);
+    toast('Lisensi Pro dilepas dari perangkat ini. Aplikasi beralih ke Paket Gratis.', 'info');
+  }, [toast]);
 
-    void (async () => {
+  const activateLicense = useCallback(
+    async (email: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+      setIsVerifyingLicense(true);
       try {
-        const perm = await plugin.requestPermissions?.();
-        if (perm && perm.display && perm.display !== 'granted') return;
-        const pending = await plugin.getPending?.();
-        if (pending?.notifications?.length && plugin.cancel) {
-          await plugin.cancel({ notifications: pending.notifications });
+        const res = await activateLicenseApi(email, code);
+        if (!res.ok || !res.session) {
+          return { ok: false, error: res.error || 'Kode lisensi tidak dapat digunakan.' };
         }
-
-        const notifications: unknown[] = [];
-        let nid = 1001;
-        for (const rem of db.Pengingat) {
-          if (!rem.aktif || !rem.jam) continue;
-          const [hh, mm] = rem.jam.split(':').map(Number);
-          if (rem.pengulangan === 'harian') {
-            notifications.push({
-              id: nid++,
-              title: rem.judul,
-              body: rem.catatan || 'Pengingat JurnalE',
-              schedule: { on: { hour: hh || 8, minute: mm || 0 }, repeats: true, allowWhileIdle: true },
-            });
-          } else if (rem.tanggal) {
-            const at = new Date(`${rem.tanggal}T${rem.jam}:00`);
-            if (at.getTime() > Date.now()) {
-              notifications.push({
-                id: nid++,
-                title: rem.judul,
-                body: rem.catatan || 'Pengingat JurnalE',
-                schedule: { at, allowWhileIdle: true },
-              });
-            }
-          }
-        }
-        const dayIndex: Record<string, number> = {
-          Minggu: 1,
-          Senin: 2,
-          Selasa: 3,
-          Rabu: 4,
-          Kamis: 5,
-          Jumat: 6,
-          Sabtu: 7,
-        };
-        for (const j of db.Jadwal) {
-          if (!j.alarm_aktif || !j.jam_mulai) continue;
-          const [jh, jm] = j.jam_mulai.split(':').map(Number);
-          let totalMin = (jh || 0) * 60 + (jm || 0) - (Number(j.alarm_menit_sebelum) || 0);
-          if (totalMin < 0) totalMin += 24 * 60;
-          const kelas = db.Kelas.find((k) => k.id === j.kelas_id)?.nama_kelas || '';
-          notifications.push({
-            id: nid++,
-            title: `Mengajar ${j.mata_pelajaran} ${kelas}`,
-            body: `Mulai pukul ${j.jam_mulai}${j.ruangan ? ` · ${j.ruangan}` : ''}`,
-            schedule: {
-              on: {
-                weekday: dayIndex[j.hari] || 2,
-                hour: Math.floor(totalMin / 60),
-                minute: totalMin % 60,
-              },
-              repeats: true,
-              allowWhileIdle: true,
-            },
-          });
-        }
-        if (notifications.length > 0 && plugin.schedule) {
-          await plugin.schedule({ notifications: notifications.slice(0, 60) });
-        }
-      } catch {
-        // Abaikan jika plugin belum terpasang di shell web
+        saveCachedLicenseSession(res.session);
+        recordDailyLicenseCheckMs();
+        setLicenseSession(res.session);
+        setDowngradeNotice(null);
+        toast('Lisensi Pro JurnalE berhasil diaktifkan!');
+        return { ok: true };
+      } finally {
+        setIsVerifyingLicense(false);
       }
-    })();
-  }, [db.Jadwal, db.Kelas, db.Pengingat]);
+    },
+    [toast]
+  );
 
-  // Pengingat notifikasi browser saat aplikasi terbuka
+  const refreshLicense = useCallback(
+    async (silent = false): Promise<{ ok: boolean; error?: string }> => {
+      if (!licenseSession) {
+        return { ok: false, error: 'Anda sedang menggunakan Paket Gratis.' };
+      }
+
+      setIsVerifyingLicense(true);
+      try {
+        const res = await verifyLicenseApi(licenseSession);
+        if (res.ok && res.session) {
+          saveCachedLicenseSession(res.session);
+          recordDailyLicenseCheckMs();
+          setLicenseSession(res.session);
+          setDowngradeNotice(null);
+          if (!silent) toast('Status Pro aktif dan terverifikasi.');
+          return { ok: true };
+        }
+
+        if (res.networkError) {
+          if (!silent) {
+            toast(
+              'Perangkat sedang offline. Status Pro tetap aktif selama masa tenggang 7 hari sejak pemeriksaan terakhir.',
+              'info'
+            );
+          }
+          return { ok: false, error: res.error };
+        }
+
+        // Ditolak secara eksplisit oleh backend (dicabut / kedaluwarsa / email berubah):
+        // Data guru TIDAK dihapus, hanya kembali ke Paket Gratis secara otomatis.
+        clearCachedLicenseSession();
+        setLicenseSession(null);
+        const noticeStatus = res.status === 'expired' ? 'expired' : 'revoked';
+        const noticeMsg =
+          res.error ||
+          'Status Pro tidak lagi aktif. Aplikasi otomatis kembali ke Paket Gratis dan data Anda tetap aman.';
+        setDowngradeNotice({ status: noticeStatus, message: noticeMsg });
+        if (!silent) toast(noticeMsg, 'info');
+        return { ok: false, error: noticeMsg };
+      } finally {
+        setIsVerifyingLicense(false);
+      }
+    },
+    [licenseSession, toast]
+  );
+
+  // Periksa ulang status lisensi saat aplikasi dibuka (jika online) maksimal 1 kali sehari
+  const lastBgVerifyAttemptRef = useRef<number>(0);
   useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-    const firedKey = 'jurnale_notified_today';
-    const interval = window.setInterval(() => {
+    if (!isStorageReady || !licenseSession || !isOnline) return;
+    if (!shouldRunDailyLicenseCheck()) return;
+    const nowMs = Date.now();
+    if (nowMs - lastBgVerifyAttemptRef.current < 15_000) return;
+    lastBgVerifyAttemptRef.current = nowMs;
+    recordDailyLicenseCheckMs(nowMs);
+    void refreshLicense(true);
+  }, [isOnline, isStorageReady, licenseSession, refreshLicense]);
+
+  const activeAlarmRef = useRef<ActiveAlarmItem | null>(activeAlarm);
+  activeAlarmRef.current = activeAlarm;
+
+  const fireAlarm = useCallback(
+    (item: ActiveAlarmItem, forceFullScreen = false) => {
+      if (settings.alarm_fullscreen || forceFullScreen) {
+        setActiveAlarm(item);
+        startAlarmLoop(settings.alarm_suara, settings.alarm_getar);
+      } else {
+        playAlarmPreview(settings.alarm_suara);
+      }
+
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          const notif = new Notification(item.title, {
+            body: item.detail || item.subtitle,
+            tag: item.id,
+            icon: './pwa-192x192.png',
+            requireInteraction: true,
+          });
+          notif.onclick = () => {
+            window.focus();
+            setActiveAlarm(item);
+            notif.close();
+          };
+        } catch {
+          // Abaikan bila browser memblokir notifikasi
+        }
+      }
+    },
+    [settings.alarm_fullscreen, settings.alarm_getar, settings.alarm_suara]
+  );
+
+  const triggerAlarmPreview = useCallback(
+    (sample?: Partial<ActiveAlarmItem>) => {
+      const sampleJadwal = db.Jadwal.find((j) => j.alarm_aktif) || db.Jadwal[0];
+      const sampleKelas = sampleJadwal
+        ? db.Kelas.find((k) => k.id === sampleJadwal.kelas_id)?.nama_kelas || 'Kelas VII A'
+        : 'Kelas VII A';
       const now = new Date();
       const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const fired = safeJsonParse<string[]>(sessionStorage.getItem(firedKey) || '[]') || [];
+      const previewItem: ActiveAlarmItem = {
+        id: `preview-${Date.now()}`,
+        kind: sample?.kind || 'preview',
+        title:
+          sample?.title ||
+          (sampleJadwal
+            ? `${sampleJadwal.mata_pelajaran} — ${sampleKelas}`
+            : 'Matematika — Kelas VII A'),
+        subtitle:
+          sample?.subtitle ||
+          (sampleJadwal ? `Jadwal Mengajar Hari ${sampleJadwal.hari}` : 'Pratinjau Alarm Mengajar'),
+        timeLabel:
+          sample?.timeLabel ||
+          (sampleJadwal ? `${sampleJadwal.jam_mulai} – ${sampleJadwal.jam_selesai}` : hhmm),
+        detail:
+          sample?.detail ||
+          (sampleJadwal?.ruangan
+            ? `Mulai pukul ${sampleJadwal.jam_mulai} · ${sampleJadwal.ruangan}`
+            : 'Tampilan alarm layar penuh ini otomatis mengikuti warna tema JurnalE.'),
+        kelasId: sampleJadwal?.kelas_id,
+        mapel: sampleJadwal?.mata_pelajaran,
+        targetId: sampleJadwal?.id,
+        triggeredAt: Date.now(),
+      };
+      fireAlarm(previewItem, true);
+    },
+    [db.Jadwal, db.Kelas, fireAlarm]
+  );
 
+  const dismissActiveAlarm = useCallback(() => {
+    stopAlarmLoop();
+    void stopNativeAlarm();
+    setActiveAlarm(null);
+  }, []);
+
+  const snoozeActiveAlarm = useCallback(
+    (minutes = 5) => {
+      const current = activeAlarmRef.current;
+      stopAlarmLoop();
+      void stopNativeAlarm();
+      setActiveAlarm(null);
+      if (!current) return;
+
+      const snoozeUntil = Date.now() + minutes * 60_000;
+      const snoozeKey = 'jurnale_snoozed_alarms_v1';
+      const existing =
+        safeJsonParse<{ triggerAt: number; item: ActiveAlarmItem }[]>(
+          localStorage.getItem(snoozeKey) || '[]'
+        ) || [];
+      const nextSnoozed = [
+        ...existing.filter((x) => x.item.id !== current.id),
+        {
+          triggerAt: snoozeUntil,
+          item: {
+            ...current,
+            subtitle: `${current.subtitle} (Tunda ${minutes} menit)`,
+            triggeredAt: snoozeUntil,
+          },
+        },
+      ];
+      localStorage.setItem(snoozeKey, JSON.stringify(nextSnoozed));
+
+      void scheduleNativeSnooze(current, minutes, {
+        soundId: settings.alarm_suara,
+        fullScreenEnabled: settings.alarm_fullscreen,
+        vibrateEnabled: settings.alarm_getar,
+      });
+
+      toast(`Alarm ditunda ${minutes} menit.`, 'info');
+    },
+    [settings.alarm_fullscreen, settings.alarm_getar, settings.alarm_suara, toast]
+  );
+
+  // Dengarkan tombol nyalakan ulang suara dari AlarmOverlay
+  useEffect(() => {
+    const resumeAudio = () => {
+      if (activeAlarmRef.current) {
+        startAlarmLoop(settings.alarm_suara, settings.alarm_getar);
+      }
+    };
+    window.addEventListener('jurnale-resume-alarm-audio', resumeAudio);
+    return () => window.removeEventListener('jurnale-resume-alarm-audio', resumeAudio);
+  }, [settings.alarm_getar, settings.alarm_suara]);
+
+  // Sinkronkan alarm native Android APK + dengarkan peluncuran alarm saat layar terkunci
+  useEffect(() => {
+    void syncNativeAlarms(db.Jadwal, db.Kelas, db.Pengingat, {
+      soundId: settings.alarm_suara,
+      fullScreenEnabled: settings.alarm_fullscreen,
+      vibrateEnabled: settings.alarm_getar,
+    });
+  }, [
+    db.Jadwal,
+    db.Kelas,
+    db.Pengingat,
+    settings.alarm_suara,
+    settings.alarm_fullscreen,
+    settings.alarm_getar,
+  ]);
+
+  useEffect(() => {
+    const checkPendingNative = async () => {
+      const pending = await consumePendingNativeAlarm();
+      if (pending) {
+        fireAlarm(pending, true);
+      }
+    };
+    void checkPendingNative();
+
+    const handleNativeEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<Partial<ActiveAlarmItem>>).detail;
+      if (detail && detail.title) {
+        fireAlarm(
+          {
+            id: detail.id || `native-${Date.now()}`,
+            kind: detail.kind === 'jadwal' ? 'jadwal' : 'pengingat',
+            title: detail.title,
+            subtitle: detail.subtitle || 'Pengingat JurnalE',
+            timeLabel: detail.timeLabel || '',
+            detail: detail.detail || '',
+            kelasId: detail.kelasId,
+            mapel: detail.mapel,
+            targetId: detail.targetId,
+            triggeredAt: Number(detail.triggeredAt) || Date.now(),
+          },
+          true
+        );
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkPendingNative();
+      }
+    };
+
+    window.addEventListener('jurnale-native-alarm', handleNativeEvent);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('jurnale-native-alarm', handleNativeEvent);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [fireAlarm]);
+
+  // Penjadwal alarm layar penuh & notifikasi web (berjalan setiap 10 detik + catch-up saat layar bangun)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const firedKey = 'jurnale_notified_today';
+    const snoozeKey = 'jurnale_snoozed_alarms_v1';
+
+    const evaluateAlarms = () => {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const fired = safeJsonParse<string[]>(localStorage.getItem(firedKey) || '[]') || [];
+      const cleanedFired = fired.filter((s) => s.includes(today));
+
+      // 1. Cek alarm tunda (snooze)
+      const snoozed =
+        safeJsonParse<{ triggerAt: number; item: ActiveAlarmItem }[]>(
+          localStorage.getItem(snoozeKey) || '[]'
+        ) || [];
+      if (snoozed.length > 0) {
+        const remaining: typeof snoozed = [];
+        let firedSnooze: ActiveAlarmItem | null = null;
+        for (const s of snoozed) {
+          if (nowMs >= s.triggerAt && nowMs - s.triggerAt <= 5 * 60_000 && !firedSnooze) {
+            firedSnooze = { ...s.item, triggeredAt: nowMs };
+          } else if (s.triggerAt > nowMs) {
+            remaining.push(s);
+          }
+        }
+        localStorage.setItem(snoozeKey, JSON.stringify(remaining));
+        if (firedSnooze) {
+          fireAlarm(firedSnooze);
+          return;
+        }
+      }
+
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+
+      // 2. Cek daftar Pengingat aktif (dengan jendela tangkap 2 menit agar tetap muncul saat layar baru dinyalakan)
       for (const rem of db.Pengingat) {
-        if (!rem.aktif) continue;
-        const stamp = `rem-${rem.id}-${today}-${hhmm}`;
-        if (fired.includes(stamp)) continue;
-        const matchTime = rem.jam === hhmm;
+        if (!rem.aktif || !rem.jam) continue;
+        const [rh, rm] = rem.jam.split(':').map(Number);
+        const targetMin = (rh || 0) * 60 + (rm || 0);
+        const diffMin = nowMin - targetMin;
+        if (diffMin < 0 || diffMin > 2) continue;
+
         const matchDay =
           rem.pengulangan === 'harian' ||
           rem.tanggal === today ||
           (rem.pengulangan === 'mingguan' &&
             rem.tanggal &&
             new Date(`${rem.tanggal}T12:00:00`).getDay() === now.getDay());
-        if (matchTime && matchDay) {
-          try {
-            new Notification(rem.judul, { body: rem.catatan || 'Pengingat JurnalE' });
-            fired.push(stamp);
-            sessionStorage.setItem(firedKey, JSON.stringify(fired));
-          } catch {
-            // Abaikan bila browser memblokir notifikasi
-          }
-        }
+        if (!matchDay) continue;
+
+        const stamp = `rem-${rem.id}-${today}-${rem.jam}`;
+        if (cleanedFired.includes(stamp)) continue;
+
+        cleanedFired.push(stamp);
+        localStorage.setItem(firedKey, JSON.stringify(cleanedFired));
+        fireAlarm({
+          id: stamp,
+          kind: 'pengingat',
+          title: rem.judul,
+          subtitle:
+            rem.pengulangan === 'harian'
+              ? 'Pengingat Harian'
+              : rem.pengulangan === 'mingguan'
+                ? 'Pengingat Mingguan'
+                : 'Pengingat Jadwal',
+          timeLabel: rem.jam,
+          detail: rem.catatan || 'Waktunya melaksanakan agenda pengingat Anda.',
+          targetId: rem.id,
+          triggeredAt: nowMs,
+        });
+        return;
       }
 
-      // Cek alarm jadwal mengajar
+      // 3. Cek alarm Jadwal Mengajar
       const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
       const todayDay = dayNames[now.getDay()];
-      const nowMin = now.getHours() * 60 + now.getMinutes();
       for (const j of db.Jadwal) {
         if (!j.alarm_aktif || j.hari !== todayDay) continue;
         const [jh, jm] = (j.jam_mulai || '00:00').split(':').map(Number);
         const startMin = (jh || 0) * 60 + (jm || 0);
-        const triggerMin = startMin - (Number(j.alarm_menit_sebelum) || 0);
+        const beforeMin = Number(j.alarm_menit_sebelum) || 0;
+        const triggerMin = startMin - beforeMin;
+        const diffMin = nowMin - triggerMin;
+        if (diffMin < 0 || diffMin > 2) continue;
+
         const stamp = `jad-${j.id}-${today}-${triggerMin}`;
-        if (nowMin === triggerMin && !fired.includes(stamp)) {
-          const kelas = db.Kelas.find((k) => k.id === j.kelas_id)?.nama_kelas || '';
-          try {
-            new Notification(`Mengajar ${j.mata_pelajaran} ${kelas}`, {
-              body: `Mulai pukul ${j.jam_mulai}${j.ruangan ? ` · ${j.ruangan}` : ''}`,
-            });
-            fired.push(stamp);
-            sessionStorage.setItem(firedKey, JSON.stringify(fired));
-          } catch {
-            // Abaikan
-          }
-        }
+        if (cleanedFired.includes(stamp)) continue;
+
+        const kelasName = db.Kelas.find((k) => k.id === j.kelas_id)?.nama_kelas || 'Kelas';
+        cleanedFired.push(stamp);
+        localStorage.setItem(firedKey, JSON.stringify(cleanedFired));
+        fireAlarm({
+          id: stamp,
+          kind: 'jadwal',
+          title: `${j.mata_pelajaran} — ${kelasName}`,
+          subtitle: `Jadwal Mengajar Hari ${j.hari}`,
+          timeLabel: `${j.jam_mulai}${j.jam_selesai ? ` – ${j.jam_selesai}` : ''}`,
+          detail: `${beforeMin > 0 ? `${beforeMin} menit lagi · Mulai pukul ${j.jam_mulai}` : `Mulai pukul ${j.jam_mulai}`}${j.ruangan ? ` · ${j.ruangan}` : ''}`,
+          kelasId: j.kelas_id,
+          mapel: j.mata_pelajaran,
+          targetId: j.id,
+          jamKe: `${j.jam_mulai}–${j.jam_selesai}`,
+          triggeredAt: nowMs,
+        });
+        return;
       }
-    }, 30000);
-    return () => window.clearInterval(interval);
-  }, [db.Jadwal, db.Kelas, db.Pengingat]);
+    };
+
+    evaluateAlarms();
+    const interval = window.setInterval(evaluateAlarms, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        evaluateAlarms();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [db.Jadwal, db.Kelas, db.Pengingat, fireAlarm]);
 
   return (
     <StoreContext.Provider
@@ -1106,10 +1429,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         colorMode,
         toasts,
         confirmState,
+        activeAlarm,
         toast,
         dismissToast,
         askConfirm,
         closeConfirm,
+        triggerAlarmPreview,
+        dismissActiveAlarm,
+        snoozeActiveAlarm,
         saveRecord,
         saveMany,
         deleteRecord,
@@ -1126,6 +1453,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         exportBackupJson,
         restoreBackupJson,
         logoutAndClearDevice,
+        licenseState,
+        isPro,
+        isVerifyingLicense,
+        activateLicense,
+        refreshLicense,
+        clearLocalLicense,
+        openAktivasiPro,
       }}
     >
       {children}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Download,
   Edit3,
+  Lock,
   Plus,
   Printer,
   Trash2,
@@ -55,39 +56,51 @@ function ExportButtons({
   payload: ExportTablePayload;
   label: string;
 }) {
-  const { toast } = useStore();
+  const { toast, isPro, openAktivasiPro } = useStore();
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <button
         type="button"
         onClick={() => {
+          if (!isPro) {
+            openAktivasiPro();
+            return;
+          }
           exportToExcel(payload);
           toast(`${label} (.xlsx) diunduh.`);
         }}
         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium min-h-[38px] cursor-pointer whitespace-nowrap"
       >
-        <Download className="w-3.5 h-3.5" />
+        {isPro ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
         <span>Excel</span>
       </button>
       <button
         type="button"
         onClick={() => {
+          if (!isPro) {
+            openAktivasiPro();
+            return;
+          }
           void exportToWord(payload).then(() => toast(`${label} (.docx) diunduh.`));
         }}
         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium min-h-[38px] cursor-pointer whitespace-nowrap"
       >
-        <Download className="w-3.5 h-3.5" />
+        {isPro ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
         <span>Word</span>
       </button>
       <button
         type="button"
         onClick={() => {
+          if (!isPro) {
+            openAktivasiPro();
+            return;
+          }
           exportToPdf(payload);
           toast(`${label} (.pdf) diunduh.`);
         }}
         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium min-h-[38px] cursor-pointer whitespace-nowrap"
       >
-        <Download className="w-3.5 h-3.5" />
+        {isPro ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
         <span>PDF</span>
       </button>
     </div>
@@ -398,7 +411,7 @@ export function DenahDudukPanel({
   kelasName: string;
   students: Siswa[];
 }) {
-  const { db, setSetting, toast } = useStore();
+  const { db, setSetting, toast, isPro, openAktivasiPro } = useStore();
   const meta = useExportMeta(kelasId, kelasName);
   const key = `wk_denah_${kelasId}`;
 
@@ -486,6 +499,10 @@ export function DenahDudukPanel({
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               exportDenahVisualPdf({
                 kelasName,
                 schoolName: meta.schoolName,
@@ -504,7 +521,7 @@ export function DenahDudukPanel({
             }}
             className="accent-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold min-h-[38px] cursor-pointer whitespace-nowrap"
           >
-            <Printer className="w-3.5 h-3.5" />
+            {isPro ? <Printer className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Cetak Denah Visual</span>
           </button>
           <ExportButtons payload={payload} label="Denah Duduk" />

@@ -4,10 +4,12 @@ import { AppShell } from './components/layout/AppShell';
 import type { JurnalQuickPreset } from './components/pages/JurnalPage';
 import { InitialSetup, WelcomeLanding } from './components/pages/WelcomeSetup';
 import { BrandLogo } from './components/ui/BrandLogo';
+import { AlarmOverlay } from './components/ui/AlarmOverlay';
 import { ConfirmDialog, ToastHost } from './components/ui/FeedbackOverlays';
 import { PinLockScreen } from './components/ui/PinLockScreen';
 import { StoreProvider, useStore } from './context/StoreContext';
-import type { PageId } from './types';
+import type { ActiveAlarmItem, PageId } from './types';
+import { dismissNativeKeyguard } from './utils/nativeAlarm';
 import { hasPinLock } from './utils/pinLock';
 
 const BerandaPage = lazy(() =>
@@ -43,6 +45,9 @@ const PengingatPage = lazy(() =>
 const RekapPage = lazy(() =>
   import('./components/pages/RekapPage').then((m) => ({ default: m.RekapPage }))
 );
+const AktivasiProPage = lazy(() =>
+  import('./components/pages/AktivasiProPage').then((m) => ({ default: m.AktivasiProPage }))
+);
 const PengaturanPage = lazy(() =>
   import('./components/pages/PengaturanPage').then((m) => ({ default: m.PengaturanPage }))
 );
@@ -60,7 +65,17 @@ function PageLoadingFallback() {
 }
 
 function JurnalEApp() {
-  const { hasStarted, isStorageReady, settings } = useStore();
+  const {
+    db,
+    hasStarted,
+    isStorageReady,
+    settings,
+    activeAlarm,
+    dismissActiveAlarm,
+    snoozeActiveAlarm,
+    saveRecord,
+    toast,
+  } = useStore();
   const [activePage, setActivePage] = useState<PageId>('beranda');
   const [forceSetup, setForceSetup] = useState(false);
   const [pinConfigured, setPinConfigured] = useState(() => hasPinLock());
@@ -89,6 +104,15 @@ function JurnalEApp() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  useEffect(() => {
+    const handleOpenAktivasi = () => {
+      setActivePage('aktivasi');
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    };
+    window.addEventListener('jurnale-open-aktivasi', handleOpenAktivasi);
+    return () => window.removeEventListener('jurnale-open-aktivasi', handleOpenAktivasi);
+  }, []);
+
   const handleQuickAbsensi = (kelasId: string, mapel: string) => {
     setAbsensiPreset({ kelasId, mapel });
     navigate('absensi');
@@ -98,6 +122,52 @@ function JurnalEApp() {
     setJurnalPreset({ ...preset, nonce: Date.now() });
     navigate('jurnal');
   };
+
+  const handleAlarmOpenJurnal = (alarm: ActiveAlarmItem) => {
+    dismissActiveAlarm();
+    void dismissNativeKeyguard();
+    if (alarm.kelasId && alarm.mapel) {
+      handleQuickJurnal({
+        kelasId: alarm.kelasId,
+        mapel: alarm.mapel,
+        jamKe: alarm.jamKe,
+      });
+    } else {
+      navigate('jurnal');
+    }
+  };
+
+  const handleAlarmOpenAbsensi = (alarm: ActiveAlarmItem) => {
+    dismissActiveAlarm();
+    void dismissNativeKeyguard();
+    if (alarm.kelasId && alarm.mapel) {
+      handleQuickAbsensi(alarm.kelasId, alarm.mapel);
+    } else {
+      navigate('absensi');
+    }
+  };
+
+  const handleAlarmCompleteReminder = (alarm: ActiveAlarmItem) => {
+    if (alarm.targetId) {
+      const target = db.Pengingat.find((r) => r.id === alarm.targetId);
+      if (target && target.aktif) {
+        saveRecord('Pengingat', { ...target, aktif: false }, true);
+        toast(`Pengingat "${target.judul}" ditandai selesai.`);
+      }
+    }
+    dismissActiveAlarm();
+  };
+
+  const alarmLayer = (
+    <AlarmOverlay
+      alarm={activeAlarm}
+      onDismiss={dismissActiveAlarm}
+      onSnooze={(mins) => snoozeActiveAlarm(mins)}
+      onOpenJurnal={handleAlarmOpenJurnal}
+      onOpenAbsensi={handleAlarmOpenAbsensi}
+      onCompleteReminder={handleAlarmCompleteReminder}
+    />
+  );
 
   if (!isStorageReady) {
     return (
@@ -115,6 +185,7 @@ function JurnalEApp() {
     return (
       <>
         <PinLockScreen onUnlocked={() => setPinUnlocked(true)} />
+        {alarmLayer}
         <ToastHost />
         <ConfirmDialog />
       </>
@@ -125,6 +196,7 @@ function JurnalEApp() {
     return (
       <>
         <WelcomeLanding onProceedSetup={() => setForceSetup(true)} />
+        {alarmLayer}
         <ToastHost />
         <ConfirmDialog />
       </>
@@ -140,6 +212,7 @@ function JurnalEApp() {
             setActivePage('beranda');
           }}
         />
+        {alarmLayer}
         <ToastHost />
         <ConfirmDialog />
       </>
@@ -187,6 +260,8 @@ function JurnalEApp() {
         return <PengingatPage />;
       case 'rekap':
         return <RekapPage onOpenSettings={() => navigate('pengaturan')} />;
+      case 'aktivasi':
+        return <AktivasiProPage />;
       case 'pengaturan':
         return <PengaturanPage />;
       case 'lainnya':
@@ -209,6 +284,7 @@ function JurnalEApp() {
       onLockScreen={pinConfigured ? () => setPinUnlocked(false) : undefined}
     >
       <Suspense fallback={<PageLoadingFallback />}>{renderPage()}</Suspense>
+      {alarmLayer}
       <ToastHost />
       <ConfirmDialog />
     </AppShell>

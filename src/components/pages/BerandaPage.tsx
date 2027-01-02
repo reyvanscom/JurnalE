@@ -12,6 +12,7 @@ import {
   Clock,
   FileSpreadsheet,
   GraduationCap,
+  KeyRound,
   Users,
   UserCheck,
 } from 'lucide-react';
@@ -105,7 +106,7 @@ export function BerandaPage({
     tanggal?: string;
   }) => void;
 }) {
-  const { db, profile, settings } = useStore();
+  const { db, profile, settings, isPro } = useStore();
   const today = todayISO();
   const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
   const monthPrefix = today.slice(0, 7);
@@ -485,9 +486,20 @@ export function BerandaPage({
                 />
               )}
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug drop-shadow-[0_1px_8px_rgba(15,23,42,0.18)]">
-                  {getGreetingByTime()}, {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug drop-shadow-[0_1px_8px_rgba(15,23,42,0.18)]">
+                    {getGreetingByTime()}, {profile?.nama_panggilan || profile?.nama_lengkap || 'Guru'}
+                  </h1>
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${
+                      isPro
+                        ? 'bg-emerald-400/95 text-slate-950'
+                        : 'bg-white/20 text-white border border-white/30'
+                    }`}
+                  >
+                    {isPro ? 'Pro' : 'Gratis'}
+                  </span>
+                </div>
                 <p className="text-xs sm:text-sm text-sky-50 leading-relaxed">
                   {profile?.nama_sekolah || 'Sekolah belum diatur'} · TA {settings.tahun_ajaran_aktif}{' '}
                   ({settings.semester_aktif})
@@ -519,6 +531,24 @@ export function BerandaPage({
             </div>
           </div>
         </section>
+
+        {/* Banner Versi Gratis */}
+        {!isPro && (
+          <div className="surface-card rounded-2xl px-4 py-3 border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+              <KeyRound className="w-4 h-4 accent-text shrink-0" />
+              <span>Anda memakai versi Gratis. Aktifkan Pro untuk membuka semua fitur.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('aktivasi')}
+              className="accent-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Aktivasi Pro</span>
+            </button>
+          </div>
+        )}
 
         {/* Peringatan absensi hari ini */}
         {missingAttendance.length > 0 && (

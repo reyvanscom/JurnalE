@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Bell, BellOff, BookOpen, Clock, Copy, Edit3, Plus, Trash2 } from 'lucide-react';
+import { AlarmClock, Bell, BellOff, BookOpen, Clock, Copy, Edit3, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { DAYS_OF_WEEK, type Jadwal } from '../../types';
+import { ALARM_SOUND_OPTIONS, DAYS_OF_WEEK, type Jadwal } from '../../types';
 import { getDayNameId, nowISO, toMinutes } from '../../utils/date';
 import { cleanText, generateId } from '../../utils/security';
 import { EmptyState, inputCls, labelCls, Modal, SectionHeader } from '../ui/FeedbackOverlays';
@@ -17,7 +17,8 @@ export function JadwalPage({
     jamKe?: string;
   }) => void;
 } = {}) {
-  const { db, profile, saveRecord, saveMany, deleteRecord, askConfirm, toast } = useStore();
+  const { db, profile, settings, saveRecord, saveMany, deleteRecord, askConfirm, toast, triggerAlarmPreview } =
+    useStore();
   const [activeDay, setActiveDay] = useState<string>(() => {
     const today = getDayNameId();
     return DAYS_OF_WEEK.includes(today as (typeof DAYS_OF_WEEK)[number]) ? today : 'Senin';
@@ -154,6 +155,14 @@ export function JadwalPage({
         subtitle="Atur jadwal per hari dan pengingat sebelum jam pelajaran dimulai."
         action={
           <>
+            <button
+              type="button"
+              onClick={() => triggerAlarmPreview()}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] cursor-pointer whitespace-nowrap"
+            >
+              <AlarmClock className="w-4 h-4 accent-text" />
+              <span>Uji Alarm</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -308,11 +317,14 @@ export function JadwalPage({
         </div>
       )}
 
-      {/* Catatan jujur pengingat browser */}
+      {/* Catatan alarm layar penuh & pilihan suara */}
       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-        Pengingat jadwal memakai Notification API browser. Pengingat web berbunyi selama aplikasi
-        masih terbuka di latar belakang, dan tidak selalu berbunyi saat aplikasi atau browser
-        ditutup total.
+        Alarm aktif akan muncul layar penuh sesuai warna tema dengan suara{' '}
+        <strong className="text-slate-700 dark:text-slate-200">
+          {ALARM_SOUND_OPTIONS.find((s) => s.id === settings.alarm_suara)?.name || 'Bel Sekolah Klasik'}
+        </strong>
+        . Anda dapat mengganti pilihan suara atau menguji tampilan alarm di menu{' '}
+        <strong>Catatan & Pengingat</strong>. Di APK Android, alarm juga tetap menyala di layar terkunci.
       </p>
 
       {/* Modal Tambah/Edit */}
@@ -409,7 +421,7 @@ export function JadwalPage({
                 onChange={(e) => setForm({ ...form, alarm_aktif: e.target.checked })}
                 className="w-4 h-4 accent-[var(--accent)]"
               />
-              <span>Aktifkan pengingat browser</span>
+              <span>Aktifkan alarm pengingat layar penuh</span>
             </label>
             <div>
               <label className={labelCls}>Ingatkan sebelum</label>

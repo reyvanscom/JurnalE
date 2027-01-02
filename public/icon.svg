@@ -1,19 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
-    <linearGradient id="jurnale-bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0284c7" />
-      <stop offset="100%" stop-color="#0369a1" />
+    <linearGradient id="jurnale-bg" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#008bd4" />
+      <stop offset="100%" stop-color="#0073c5" />
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#jurnale-bg)" />
-  <rect x="24" y="34" width="36" height="54" rx="5" fill="#ffffff" />
-  <rect x="68" y="34" width="36" height="54" rx="5" fill="#ffffff" />
-  <rect x="62" y="38" width="4" height="46" rx="2" fill="#bae6fd" />
-  <rect x="31" y="48" width="22" height="4" rx="2" fill="#0284c7" />
-  <rect x="31" y="60" width="18" height="4" rx="2" fill="#7dd3fc" />
-  <rect x="31" y="72" width="14" height="4" rx="2" fill="#bae6fd" />
-  <rect x="75" y="48" width="22" height="4" rx="2" fill="#0284c7" />
-  <rect x="75" y="60" width="18" height="4" rx="2" fill="#7dd3fc" />
-  <rect x="75" y="72" width="14" height="4" rx="2" fill="#bae6fd" />
-  <rect x="20" y="92" width="88" height="6" rx="3" fill="#e0f2fe" />
+  <rect x="6" y="6" width="116" height="116" rx="34" fill="url(#jurnale-bg)" />
+  <rect x="29" y="42" width="33" height="38" rx="4.5" fill="#ffffff" />
+  <rect x="66" y="42" width="33" height="38" rx="4.5" fill="#ffffff" />
+  <text
+    x="45.5"
+    y="70"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-weight="700"
+    font-size="25"
+    fill="#0080cd"
+  >J</text>
+  <rect x="74" y="51" width="17" height="4.5" rx="2.25" fill="#0080cd" />
+  <rect x="74" y="59" width="17" height="4.5" rx="2.25" fill="#0080cd" />
+  <rect x="74" y="67" width="17" height="4.5" rx="2.25" fill="#0080cd" />
+  <rect x="28" y="85" width="72" height="5.5" rx="2.75" fill="#ffffff" />
 </svg>

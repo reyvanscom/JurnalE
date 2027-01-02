@@ -1,5 +1,6 @@
 export type ThemeId = 'sky' | 'emerald' | 'violet' | 'orange' | 'rose';
 export type ColorMode = 'light' | 'dark' | 'system';
+export type AlarmSoundId = 'bell' | 'chime' | 'marimba' | 'digital' | 'gentle';
 export type AttendanceStatus = 'H' | 'S' | 'I' | 'A';
 export type GradeType = 'Tugas' | 'PH' | 'UTS' | 'UAS' | 'Sikap';
 export type Gender = 'L' | 'P';
@@ -18,6 +19,36 @@ export type KunjunganJenis =
   | 'Pertemuan di sekolah'
   | 'Telepon'
   | 'WhatsApp';
+
+export type PlanTier = 'gratis' | 'pro';
+
+export type LicenseStatus =
+  | 'gratis'
+  | 'pro_active'
+  | 'pro_offline_grace'
+  | 'expired'
+  | 'revoked'
+  | 'grace_expired';
+
+export interface CachedLicenseSession {
+  token: string;
+  email: string;
+  tier: 'pro';
+  status: 'aktif' | 'dicabut';
+  activated_at: string;
+  last_verified_at: string;
+  token_exp: string;
+  expires_at: string | null;
+}
+
+export interface LicenseStateSummary {
+  tier: PlanTier;
+  isPro: boolean;
+  status: LicenseStatus;
+  session: CachedLicenseSession | null;
+  graceDaysLeft: number;
+  noticeMessage?: string;
+}
 
 export type SheetName =
   | 'Profil'
@@ -244,6 +275,23 @@ export interface AppSettingsConfig {
   nip_ks: string;
   logo_sekolah: string;
   foto_guru: string;
+  alarm_suara: AlarmSoundId;
+  alarm_fullscreen: boolean;
+  alarm_getar: boolean;
+}
+
+export interface ActiveAlarmItem {
+  id: string;
+  kind: 'jadwal' | 'pengingat' | 'preview';
+  title: string;
+  subtitle: string;
+  timeLabel: string;
+  detail?: string;
+  kelasId?: string;
+  mapel?: string;
+  targetId?: string;
+  jamKe?: string;
+  triggeredAt: number;
 }
 
 export interface SyncOperation {
@@ -287,6 +335,7 @@ export type PageId =
   | 'ekstra'
   | 'pengingat'
   | 'rekap'
+  | 'aktivasi'
   | 'pengaturan'
   | 'lainnya';
 
@@ -296,6 +345,38 @@ export const THEME_OPTIONS: { id: ThemeId; name: string; swatch: string }[] = [
   { id: 'violet', name: 'Ungu Modern', swatch: '#7c3aed' },
   { id: 'orange', name: 'Oranye Hangat', swatch: '#ea580c' },
   { id: 'rose', name: 'Pink Lembut', swatch: '#db2777' },
+];
+
+export const ALARM_SOUND_OPTIONS: {
+  id: AlarmSoundId;
+  name: string;
+  description: string;
+}[] = [
+  {
+    id: 'bell',
+    name: 'Bel Sekolah Klasik',
+    description: 'Dering lonceng ganda nyaring khas bel pergantian jam',
+  },
+  {
+    id: 'chime',
+    name: 'Lonceng Harmoni',
+    description: 'Nada naik C–E–G–C yang jernih dan nyaman didengar',
+  },
+  {
+    id: 'marimba',
+    name: 'Nada Ceria',
+    description: 'Ketukan marimba ritmis yang membangkitkan semangat',
+  },
+  {
+    id: 'digital',
+    name: 'Alarm Digital Tegas',
+    description: 'Bunyi pulsa alarm tegas untuk ruang kelas atau suasana ramai',
+  },
+  {
+    id: 'gentle',
+    name: 'Melodi Pagi Lembut',
+    description: 'Alunan akor lembut yang tenang untuk pengingat pribadi',
+  },
 ];
 
 export const DAYS_OF_WEEK = [

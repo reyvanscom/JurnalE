@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Archive, ArrowUpRight, GraduationCap } from 'lucide-react';
+import { Archive, ArrowUpRight, GraduationCap, Lock } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Kelas, Siswa } from '../../types';
 import { nowISO } from '../../utils/date';
+import { FREE_MAX_CLASSES, FREE_MAX_STUDENTS_PER_CLASS } from '../../utils/license';
 import { cleanText, generateId } from '../../utils/security';
 import { inputCls, labelCls } from '../ui/FeedbackOverlays';
 
@@ -72,6 +73,8 @@ export function TutupBukuPanel() {
     setSetting,
     askConfirm,
     toast,
+    isPro,
+    openAktivasiPro,
   } = useStore();
 
   const [openWizard, setOpenWizard] = useState(false);
@@ -142,6 +145,41 @@ export function TutupBukuPanel() {
         byNameLower.set(targetName.toLowerCase(), created);
         newKelasToSave.push(created);
         targetClassIdBySource.set(k.id, created.id);
+      }
+    }
+
+    if (!isPro) {
+      if (db.Kelas.length + newKelasToSave.length > FREE_MAX_CLASSES) {
+        toast(
+          `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk membuat kelas baru saat tutup buku.`,
+          'info'
+        );
+        openAktivasiPro();
+        return;
+      }
+
+      const projectedCounts = new Map<string, number>();
+      for (const s of db.Siswa) {
+        projectedCounts.set(s.kelas_id, (projectedCounts.get(s.kelas_id) || 0) + 1);
+      }
+      for (const s of db.Siswa) {
+        if (s.status !== 'Aktif') continue;
+        if (actionBySource.get(s.kelas_id) !== 'promote') continue;
+        const nextKelasId = targetClassIdBySource.get(s.kelas_id);
+        if (nextKelasId && nextKelasId !== s.kelas_id) {
+          projectedCounts.set(s.kelas_id, Math.max(0, (projectedCounts.get(s.kelas_id) || 0) - 1));
+          projectedCounts.set(nextKelasId, (projectedCounts.get(nextKelasId) || 0) + 1);
+        }
+      }
+      for (const count of projectedCounts.values()) {
+        if (count > FREE_MAX_STUDENTS_PER_CLASS) {
+          toast(
+            `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk melanjutkan.`,
+            'info'
+          );
+          openAktivasiPro();
+          return;
+        }
       }
     }
 
@@ -234,10 +272,10 @@ export function TutupBukuPanel() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={exportBackupJson}
+            onClick={() => (isPro ? exportBackupJson() : openAktivasiPro())}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px] cursor-pointer whitespace-nowrap"
           >
-            <Archive className="w-3.5 h-3.5" />
+            {isPro ? <Archive className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
             <span>Unduh Arsip JSON</span>
           </button>
           <button

@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Lock,
   RefreshCw,
   Sparkles,
   Upload,
@@ -488,7 +489,7 @@ export function NilaiRemedialPanel({
   scopedGrades: Nilai[];
   studentSummaries: StudentGradeSummary[];
 }) {
-  const { db, profile, settings, saveRecord, setSetting, toast } = useStore();
+  const { db, profile, settings, saveRecord, setSetting, toast, isPro, openAktivasiPro } = useStore();
   const [filterMode, setFilterMode] = useState<'remedial' | 'pengayaan'>('remedial');
   const [applyModal, setApplyModal] = useState<{
     student: Siswa;
@@ -746,35 +747,47 @@ export function NilaiRemedialPanel({
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               exportToExcel(buildExportPayload());
               toast('Excel remedial/pengayaan diunduh.');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
+            {isPro ? <FileSpreadsheet className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Excel</span>
           </button>
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               void exportToWord(buildExportPayload()).then(() =>
                 toast('Word remedial/pengayaan diunduh.')
               );
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" />
+            {isPro ? <FileText className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Word</span>
           </button>
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               exportToPdf(buildExportPayload());
               toast('PDF remedial/pengayaan diunduh.');
             }}
             className="accent-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" />
+            {isPro ? <FileText className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>PDF</span>
           </button>
         </div>
@@ -984,7 +997,7 @@ export function NilaiDeskripsiRaporPanel({
   students: Siswa[];
   studentSummaries: StudentGradeSummary[];
 }) {
-  const { db, profile, settings, setSetting, toast } = useStore();
+  const { db, profile, settings, setSetting, toast, isPro, openAktivasiPro } = useStore();
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const savedMap = useMemo(() => parseDeskripsiMap(db.Pengaturan), [db.Pengaturan]);
@@ -1139,35 +1152,47 @@ export function NilaiDeskripsiRaporPanel({
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               exportToExcel(buildPayload());
               toast('Excel deskripsi rapor diunduh.');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
+            {isPro ? <FileSpreadsheet className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Excel</span>
           </button>
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               void exportToWord(buildPayload()).then(() =>
                 toast('Word deskripsi rapor diunduh.')
               );
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" />
+            {isPro ? <FileText className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Word</span>
           </button>
           <button
             type="button"
             onClick={() => {
+              if (!isPro) {
+                openAktivasiPro();
+                return;
+              }
               exportToPdf(buildPayload());
               toast('PDF deskripsi rapor diunduh.');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" />
+            {isPro ? <FileText className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
             <span>PDF</span>
           </button>
         </div>

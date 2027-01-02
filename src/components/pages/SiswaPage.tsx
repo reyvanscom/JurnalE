@@ -6,6 +6,7 @@ import {
   Download,
   Edit3,
   FolderPlus,
+  Lock,
   Plus,
   Search,
   Trash2,
@@ -16,6 +17,12 @@ import {
 import { useStore } from '../../context/StoreContext';
 import type { Gender, Kelas, Siswa, StudentStatus } from '../../types';
 import { nowISO } from '../../utils/date';
+import {
+  canAddNewClass,
+  canAddStudentsToClass,
+  FREE_MAX_CLASSES,
+  FREE_MAX_STUDENTS_PER_CLASS,
+} from '../../utils/license';
 import { cleanText, generateId, neutralizeFormula } from '../../utils/security';
 import { KelolaKelasModal } from '../siswa/KelolaKelasModal';
 import { EmptyState, inputCls, labelCls, Modal, SectionHeader } from '../ui/FeedbackOverlays';
@@ -132,7 +139,17 @@ export function SiswaPage({
   initialKelasId?: string;
   initialSearch?: string;
 } = {}) {
-  const { db, settings, saveRecord, saveMany, deleteRecord, askConfirm, toast } = useStore();
+  const {
+    db,
+    settings,
+    saveRecord,
+    saveMany,
+    deleteRecord,
+    askConfirm,
+    toast,
+    isPro,
+    openAktivasiPro,
+  } = useStore();
   const [selectedKelas, setSelectedKelas] = useState<string>(initialKelasId ?? '');
   const [search, setSearch] = useState(initialSearch ?? '');
   const [filterGender, setFilterGender] = useState<'ALL' | Gender>('ALL');
@@ -242,10 +259,17 @@ export function SiswaPage({
     });
   };
 
+  const canCreateMoreClasses = canAddNewClass(db.Kelas, isPro);
+  const selectedKelasCanAddStudent =
+    !selectedKelas ||
+    selectedKelas === UNASSIGNED_FILTER ||
+    canAddStudentsToClass(db.Siswa, selectedKelas, 1, isPro);
+
   const handleBulkAssignFromList = () => {
     if (selectedIds.size === 0) return;
     let targetId = bulkTargetKelasId;
     let targetName = db.Kelas.find((k) => k.id === targetId)?.nama_kelas || '';
+    let pendingNewKelas: Kelas | null = null;
 
     if (targetId === '__NEW__') {
       const cleanName = cleanText(bulkNewKelasName, 60);
@@ -260,9 +284,17 @@ export function SiswaPage({
         targetId = existing.id;
         targetName = existing.nama_kelas;
       } else {
+        if (!canAddNewClass(db.Kelas, isPro)) {
+          toast(
+            `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk menambah kelas.`,
+            'info'
+          );
+          openAktivasiPro();
+          return;
+        }
         const tsNow = nowISO();
         const parts = cleanName.split(/\s+/);
-        const created: Kelas = {
+        pendingNewKelas = {
           id: generateId(),
           nama_kelas: cleanName,
           tingkat: parts[0] || '',
@@ -272,17 +304,32 @@ export function SiswaPage({
           created_at: tsNow,
           updated_at: tsNow,
         };
-        saveRecord('Kelas', created, true);
-        targetId = created.id;
-        targetName = created.nama_kelas;
-        setBulkTargetKelasId(created.id);
-        setBulkNewKelasName('');
+        targetId = pendingNewKelas.id;
+        targetName = pendingNewKelas.nama_kelas;
       }
     }
 
     if (!targetId) {
       toast('Pilih kelas tujuan terlebih dahulu.', 'error');
       return;
+    }
+
+    const incomingCount = db.Siswa.filter(
+      (s) => selectedIds.has(s.id) && s.kelas_id !== targetId
+    ).length;
+    if (incomingCount > 0 && !canAddStudentsToClass(db.Siswa, targetId, incomingCount, isPro)) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambah siswa.`,
+        'info'
+      );
+      openAktivasiPro();
+      return;
+    }
+
+    if (pendingNewKelas) {
+      saveRecord('Kelas', pendingNewKelas, true);
+      setBulkTargetKelasId(pendingNewKelas.id);
+      setBulkNewKelasName('');
     }
 
     const ts = nowISO();
@@ -364,6 +411,17 @@ export function SiswaPage({
     e.preventDefault();
     if (!cleanText(form.nama)) {
       toast('Nama siswa wajib diisi.', 'error');
+      return;
+    }
+    const isEnteringTargetClass =
+      Boolean(form.kelas_id) && (!editing || editing.kelas_id !== form.kelas_id);
+    if (isEnteringTargetClass && !canAddStudentsToClass(db.Siswa, form.kelas_id, 1, isPro)) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambah lebih banyak siswa.`,
+        'info'
+      );
+      setModalOpen(false);
+      openAktivasiPro();
       return;
     }
     const ts = nowISO();
@@ -569,6 +627,35 @@ export function SiswaPage({
       return;
     }
 
+    if (!isPro) {
+      if (db.Kelas.length + newKelasList.length > FREE_MAX_CLASSES) {
+        toast(
+          `Paket Gratis maksimal ${FREE_MAX_CLASSES} kelas. Aktifkan Pro untuk mengimpor lebih banyak kelas.`,
+          'info'
+        );
+        setImportOpen(false);
+        openAktivasiPro();
+        return;
+      }
+
+      const incomingByKelas = new Map<string, number>();
+      for (const s of studentRecords) {
+        if (!s.kelas_id) continue;
+        incomingByKelas.set(s.kelas_id, (incomingByKelas.get(s.kelas_id) || 0) + 1);
+      }
+      for (const [kId, addCount] of incomingByKelas.entries()) {
+        if (!canAddStudentsToClass(db.Siswa, kId, addCount, isPro)) {
+          toast(
+            `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk mengimpor semua siswa.`,
+            'info'
+          );
+          setImportOpen(false);
+          openAktivasiPro();
+          return;
+        }
+      }
+    }
+
     if (newKelasList.length > 0) {
       saveMany('Kelas', newKelasList, true);
     }
@@ -591,6 +678,15 @@ export function SiswaPage({
       .filter(Boolean);
     if (lines.length === 0) {
       toast('Tempel minimal satu nama siswa.', 'error');
+      return;
+    }
+    if (targetKelas && !canAddStudentsToClass(db.Siswa, targetKelas, lines.length, isPro)) {
+      toast(
+        `Paket Gratis maksimal ${FREE_MAX_STUDENTS_PER_CLASS} siswa per kelas. Aktifkan Pro untuk menambahkan semua siswa.`,
+        'info'
+      );
+      setPasteOpen(false);
+      openAktivasiPro();
       return;
     }
     const ts = nowISO();
@@ -678,10 +774,14 @@ export function SiswaPage({
             </button>
             <button
               type="button"
-              onClick={openAdd}
+              onClick={() => (selectedKelasCanAddStudent ? openAdd() : openAktivasiPro())}
               className="accent-btn inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium min-h-[44px] cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              {selectedKelasCanAddStudent ? (
+                <Plus className="w-4 h-4" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
               <span>Tambah Siswa</span>
             </button>
           </>
@@ -690,16 +790,21 @@ export function SiswaPage({
 
       {/* Strip Filter Kelas Cepat */}
       <div className="surface-card rounded-2xl p-3 sm:p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-            Filter Kelas Ajar ({sortedKelas.length})
+            Filter Kelas Ajar ({sortedKelas.length}
+            {!isPro ? `/${FREE_MAX_CLASSES} Gratis · maks. ${FREE_MAX_STUDENTS_PER_CLASS} siswa/kelas` : ''})
           </div>
           <button
             type="button"
-            onClick={() => openKelasModal('kelas')}
+            onClick={() => (canCreateMoreClasses ? openKelasModal('kelas') : openAktivasiPro())}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#5e6ff4] dark:text-indigo-400 hover:underline cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            {canCreateMoreClasses ? (
+              <Plus className="w-3.5 h-3.5" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 text-amber-500" />
+            )}
             <span>Tambah Kelas Manual</span>
           </button>
         </div>
